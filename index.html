@@ -1428,9 +1428,12 @@
                     This mo: <span class="text-emerald-600 dark:text-emerald-400">+${formatINR(curr.onlineIn)}</span> · <span class="text-red-500">-${formatINR(curr.onlineOut)}</span>
                   </p>
                 </div>
-                <button type="button" onclick="state.txFilters.method='online_all';state.txFilters.account='all';state.activeTab='transactions';renderApp()" class="w-10 h-10 rounded-2xl bg-blue-500/10 text-blue-500 flex items-center justify-center shrink-0 hover:bg-blue-500/20 transition-colors" title="View All Online transactions">
-                  <i data-lucide="smartphone" class="w-5 h-5"></i>
-                </button>
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <button type="button" onclick="openTxModal(null, 'transfer', null, 'SBI to Slice')" class="px-2.5 py-2 rounded-xl bg-[var(--bg-subtle)] text-[11px] font-medium hover:opacity-80" title="SBI ↔ Slice Transfer">⇄ SBI/Slice</button>
+                  <button type="button" onclick="state.txFilters.method='online_all';state.txFilters.account='all';state.activeTab='transactions';renderApp()" class="w-10 h-10 rounded-2xl bg-blue-500/10 text-blue-500 flex items-center justify-center hover:bg-blue-500/20 transition-colors" title="View All Online transactions">
+                    <i data-lucide="smartphone" class="w-5 h-5"></i>
+                  </button>
+                </div>
               </div>
               <div class="grid grid-cols-2 gap-2 pt-2 border-t border-[var(--border-subtle)]">
                 <button type="button" onclick="state.txFilters.method='online_all';state.txFilters.account='SBI';state.activeTab='transactions';renderApp()" class="p-2.5 rounded-xl bg-[var(--bg-subtle)] hover:bg-blue-500/10 text-left transition-colors">
@@ -1442,7 +1445,12 @@
                   <span class="text-sm font-bold tabular-nums ${allCashOnline.sliceNet >= 0 ? 'text-[var(--text-primary)]' : 'text-red-500'}">${formatINR(allCashOnline.sliceNet)}</span>
                 </button>
               </div>
-              ${allCashOnline.unassignedOnlineNet !== 0 ? `<button type="button" onclick="state.txFilters.method='online_all';state.txFilters.account='unassigned';state.activeTab='transactions';renderApp()" class="w-full text-[10px] text-[var(--text-secondary)] hover:underline text-left">Untagged old online: ${formatINR(allCashOnline.unassignedOnlineNet)} (tap to edit) →</button>` : ''}
+              ${allCashOnline.unassignedOnlineNet !== 0 ? `
+                <div class="flex items-center justify-between gap-2 pt-1">
+                  <button type="button" onclick="state.txFilters.method='online_all';state.txFilters.account='unassigned';state.activeTab='transactions';renderApp()" class="text-[10px] text-[var(--text-secondary)] hover:underline text-left">Old untagged online: ${formatINR(allCashOnline.unassignedOnlineNet)}</button>
+                  <button type="button" onclick="assignOldOnlinePrompt()" class="text-[10px] font-semibold text-blue-500 hover:underline shrink-0">Set to SBI/Slice →</button>
+                </div>
+              ` : ''}
             </div>
           </div>
 
@@ -1836,6 +1844,16 @@
               <button type="button" id="f-reset" class="text-xs text-emerald-600 dark:text-emerald-400 hover:underline">Reset Filters</button>
             </div>
           </div>
+
+          ${f.account === 'unassigned' && list.length > 0 ? `
+            <div class="mf-card p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-blue-500/30 bg-blue-500/5">
+              <p class="text-xs text-[var(--text-secondary)]">Purani online entries par account tag nahi hai, isliye SBI/Slice alag se sahi nahi dikh rahe. Sabhi purani online entries ko ek click me set karein:</p>
+              <div class="flex items-center gap-2 shrink-0">
+                <button type="button" onclick="bulkAssignUntagged('SBI')" class="px-3 py-1.5 rounded-xl bg-blue-600 text-white text-xs font-medium">Sab SBI Me Daalein</button>
+                <button type="button" onclick="bulkAssignUntagged('Slice')" class="px-3 py-1.5 rounded-xl bg-purple-600 text-white text-xs font-medium">Sab Slice Me Daalein</button>
+              </div>
+            </div>
+          ` : ''}
 
           ${list.length === 0 ? `
             <div class="mf-card p-10 text-center text-sm text-[var(--text-secondary)]">No transactions match your current filters.</div>
@@ -3371,6 +3389,9 @@
           if (defaultCategory === 'Bank Interest') {
             document.getElementById('tx-method').value = 'Bank';
             document.getElementById('tx-title').value = 'Savings Account Interest';
+          } else if (defaultType === 'transfer') {
+            document.getElementById('tx-title').value = defaultCategory;
+            toggleAccountVisibility();
           }
         }
       }
@@ -3538,6 +3559,39 @@
         `,
         onConfirm: async () => true
       });
+    };
+
+    window.assignOldOnlinePrompt = function() {
+      openConfirmDialog({
+        title: 'Purani Online Entries Set Karein',
+        message: 'Aapki purani online transactions (jinpar SBI ya Slice tag nahi hai) kis account ki thi?',
+        confirmText: 'SBI Me Set Karein',
+        confirmClass: 'bg-blue-600 text-white',
+        extraHTML: `
+          <div class="flex gap-2 pt-1">
+            <button type="button" onclick="bulkAssignUntagged('Slice');document.getElementById('dialog-modal').classList.add('hidden')" class="flex-1 px-3 py-2 rounded-xl bg-purple-600 text-white text-xs font-medium">Slice Me Set Karein</button>
+          </div>
+        `,
+        onConfirm: async () => {
+          await bulkAssignUntagged('SBI');
+        }
+      });
+    };
+
+    window.bulkAssignUntagged = async function(targetAcc) {
+      let count = 0;
+      for (let i = 0; i < state.transactions.length; i++) {
+        const t = state.transactions[i];
+        const isPhysical = t.paymentMethod === 'Cash' || t.paymentMethod === 'Coins';
+        const isDirectTransfer = t.type === 'transfer' && (t.category === 'SBI to Slice' || t.category === 'Slice to SBI' || t.category === 'Cash to Coins' || t.category === 'Coins to Cash');
+        if (!isPhysical && !isDirectTransfer && !t.onlineAccount) {
+          t.onlineAccount = targetAcc;
+          await dbPut('transactions', t);
+          count++;
+        }
+      }
+      showToast(`${count} purani online entries ${targetAcc} me set ho gayi`);
+      renderApp();
     };
 
     window.toggleTheme = async function() {
