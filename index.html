@@ -351,7 +351,7 @@
     // =========================================================================
     const DEFAULT_CATEGORIES = {
       expense: ['Food & Dining', 'Groceries', 'Kitchen', 'Transport', 'Shopping', 'Bills & Utilities', 'Rent & Housing', 'Entertainment', 'Health & Medical', 'Subscriptions', 'Education', 'Travel', 'Other'],
-      income: ['Salary', 'Freelancing', 'Business', 'Affiliate income', 'Allowance', 'Gifts', 'Other'],
+      income: ['Salary', 'Bank Interest', 'Freelancing', 'Business', 'Affiliate income', 'Allowance', 'Gifts', 'Other'],
       investment: ['SIP', 'Mutual Funds', 'ETF', 'Stocks', 'Gold', 'Silver', 'Other'],
       emi: ['Home Loan', 'Car Loan', 'Electronics EMI', 'Education Loan', 'Personal Loan', 'Other'],
       savings: ['Emergency Fund', 'Laptop', 'Phone', 'Travel', 'Education', 'General Savings', 'Other'],
@@ -371,6 +371,7 @@
       { keys: ['movie', 'pvr', 'inox', 'concert', 'game'], type: 'expense', cat: 'Entertainment' },
       { keys: ['pharmacy', 'doctor', 'hospital', 'medicine', 'apollo', '1mg'], type: 'expense', cat: 'Health & Medical' },
       { keys: ['salary', 'payroll', 'stipend'], type: 'income', cat: 'Salary' },
+      { keys: ['interest', 'byaj', 'saving interest', 'bank interest', 'dividend'], type: 'income', cat: 'Bank Interest' },
       { keys: ['freelance', 'client', 'project', 'invoice', 'upwork', 'fiverr'], type: 'income', cat: 'Freelancing' },
       { keys: ['affiliate', 'commission', 'adsense', 'youtube'], type: 'income', cat: 'Affiliate income' },
       { keys: ['sip', 'nifty', 'sensex', 'index', 'paragh', 'parag'], type: 'investment', cat: 'SIP' },
@@ -629,7 +630,7 @@
 
     function getMonthSummary(ym) {
       const txs = state.transactions.filter(t => t.date && t.date.startsWith(ym));
-      let income = 0, expense = 0, investment = 0, emi = 0, savings = 0, generalRefundTotal = 0;
+      let income = 0, interestIncome = 0, expense = 0, investment = 0, emi = 0, savings = 0, generalRefundTotal = 0;
       let needTotal = 0, wantTotal = 0;
       let cashIn = 0, cashOut = 0, coinsIn = 0, coinsOut = 0, onlineIn = 0, onlineOut = 0;
       const expenseByCat = {};
@@ -661,6 +662,7 @@
           }
         } else if (t.type === 'income') {
           income += amt;
+          if (t.category === 'Bank Interest') interestIncome += amt;
           if (isCash) cashIn += amt; else if (isCoins) coinsIn += amt; else onlineIn += amt;
         } else {
           if (isCash) cashOut += amt; else if (isCoins) coinsOut += amt; else onlineOut += amt;
@@ -718,7 +720,7 @@
         else cumOut += amt;
       });
       const availableBalance = cumIn - cumOut;
-      return { txs, income, expense, needTotal, wantTotal, investment, emi, savings, monthlyNet, availableBalance, expenseByCat, cashIn, cashOut, cashNet: cashIn - cashOut, coinsIn, coinsOut, coinsNet: coinsIn - coinsOut, onlineIn, onlineOut, onlineNet: onlineIn - onlineOut };
+      return { txs, income, interestIncome, expense, needTotal, wantTotal, investment, emi, savings, monthlyNet, availableBalance, expenseByCat, cashIn, cashOut, cashNet: cashIn - cashOut, coinsIn, coinsOut, coinsNet: coinsIn - coinsOut, onlineIn, onlineOut, onlineNet: onlineIn - onlineOut };
     }
 
     function getAllTimeCashOnline() {
@@ -1144,7 +1146,7 @@
       const showOnboarding = !state.settings.onboardingDismissed && state.transactions.length === 0 && state.investments.length === 0 && state.emis.length === 0;
 
       const kpis = [
-        { label: 'Monthly Income', val: curr.income, prev: prev.income, color: 'text-emerald-600 dark:text-emerald-400', bg: 'bg-emerald-500/10', icon: 'arrow-down-left', barColor: 'bg-emerald-500' },
+        { label: 'Monthly Income', val: curr.income, prev: prev.income, sub: curr.interestIncome > 0 ? `Interest: ${formatINR(curr.interestIncome)}` : '', color: 'text-emerald-600 dark:text-emerald-400', bg: 'bg-emerald-500/10', icon: 'arrow-down-left', barColor: 'bg-emerald-500' },
         { label: 'Total Expenses', val: curr.expense, prev: prev.expense, color: 'text-red-500', bg: 'bg-red-500/10', icon: 'arrow-up-right', barColor: 'bg-red-500' },
         { label: 'Total Investments', val: curr.investment > 0 ? curr.investment : totalInvestedAllTime, prev: prev.investment, sub: curr.investment > 0 ? 'This month' : 'All-time', color: 'text-blue-500', bg: 'bg-blue-500/10', icon: 'trending-up', barColor: 'bg-blue-500' },
         { label: 'Total Savings', val: curr.savings > 0 ? curr.savings : totalSavedAllTime, prev: prev.savings, sub: curr.savings > 0 ? 'This month' : 'Goals + logs', color: 'text-emerald-600 dark:text-emerald-400', bg: 'bg-emerald-500/10', icon: 'piggy-bank', barColor: 'bg-emerald-500' },
@@ -1963,33 +1965,43 @@
       const monthInc = state.transactions.filter(t => t.type === 'income' && t.date.startsWith(ym));
       const yearInc = state.transactions.filter(t => t.type === 'income' && t.date.startsWith(year));
       const mTotal = monthInc.reduce((s, t) => s + (Number(t.amount)||0), 0);
+      const mInterest = monthInc.filter(t => t.category === 'Bank Interest').reduce((s, t) => s + (Number(t.amount)||0), 0);
       const yTotal = yearInc.reduce((s, t) => s + (Number(t.amount)||0), 0);
+      const yInterest = yearInc.filter(t => t.category === 'Bank Interest').reduce((s, t) => s + (Number(t.amount)||0), 0);
 
       const byCat = {};
       monthInc.forEach(t => { byCat[t.category] = (byCat[t.category] || 0) + (Number(t.amount)||0); });
 
       container.innerHTML = `
         <div class="space-y-6 fade-in">
-          <div class="flex items-center justify-between">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h2 class="text-lg font-semibold">Income Management</h2>
-              <p class="text-xs text-[var(--text-secondary)]">Track salary, freelancing, business & other earnings</p>
+              <p class="text-xs text-[var(--text-secondary)]">Track salary, bank interest, freelancing, business & other earnings</p>
             </div>
-            <button type="button" onclick="openTxModal(null, 'income')" class="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-medium hover:bg-emerald-500">+ Add Income</button>
+            <div class="flex items-center gap-2">
+              <button type="button" onclick="openTxModal(null, 'income', null, 'Bank Interest')" class="px-3.5 py-2 rounded-xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 text-xs font-semibold hover:bg-emerald-500/20">+ Add Interest</button>
+              <button type="button" onclick="openTxModal(null, 'income')" class="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-medium hover:bg-emerald-500">+ Add Income</button>
+            </div>
           </div>
 
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div class="mf-card p-5">
+          <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+            <div class="mf-card p-4 sm:p-5">
               <span class="text-xs text-[var(--text-secondary)]">Monthly Income (${getMonthLabel(ym)})</span>
-              <div class="text-2xl font-bold text-emerald-600 dark:text-emerald-400 tabular-nums mt-1">${formatINR(mTotal)}</div>
+              <div class="text-xl sm:text-2xl font-bold text-emerald-600 dark:text-emerald-400 tabular-nums mt-1">${formatINR(mTotal)}</div>
             </div>
-            <div class="mf-card p-5">
+            <div class="mf-card p-4 sm:p-5">
+              <span class="text-xs text-[var(--text-secondary)]">Interest Income (${getMonthLabel(ym)})</span>
+              <div class="text-xl sm:text-2xl font-bold text-sky-500 tabular-nums mt-1">${formatINR(mInterest)}</div>
+              <span class="text-[10px] text-[var(--text-secondary)] tabular-nums">Year: ${formatINR(yInterest)}</span>
+            </div>
+            <div class="mf-card p-4 sm:p-5">
               <span class="text-xs text-[var(--text-secondary)]">Yearly Income (${year})</span>
-              <div class="text-2xl font-bold tabular-nums mt-1">${formatINR(yTotal)}</div>
+              <div class="text-xl sm:text-2xl font-bold tabular-nums mt-1">${formatINR(yTotal)}</div>
             </div>
-            <div class="mf-card p-5">
+            <div class="mf-card p-4 sm:p-5">
               <span class="text-xs text-[var(--text-secondary)]">Top Income Source</span>
-              <div class="text-lg font-semibold mt-1 truncate">${Object.keys(byCat).sort((a,b)=>byCat[b]-byCat[a])[0] || '—'}</div>
+              <div class="text-base sm:text-lg font-semibold mt-1 truncate">${Object.keys(byCat).sort((a,b)=>byCat[b]-byCat[a])[0] || '—'}</div>
             </div>
           </div>
 
@@ -3141,6 +3153,15 @@
             </div>
           </div>
 
+          <!-- Add to Home Screen / Shortcut -->
+          <div class="mf-card p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 class="text-sm font-semibold">Add to Home Screen (Phone Shortcut)</h3>
+              <p class="text-xs text-[var(--text-secondary)]">MoneyFlow ko seedha phone ki Home Screen se app ki tarah kholne ke liye shortcut banayein</p>
+            </div>
+            <button type="button" onclick="triggerAddToHome()" class="px-4 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-medium hover:bg-emerald-500 shrink-0 self-start sm:self-auto">Add Shortcut</button>
+          </div>
+
           <!-- Backup & Restore -->
           <div class="mf-card p-5 space-y-4">
             <h3 class="text-sm font-semibold">Data Backup, Restore & Export</h3>
@@ -3215,7 +3236,7 @@
     // =========================================================================
     let modalTxType = 'expense';
 
-    window.openTxModal = function(editId = null, defaultType = 'expense', defaultDate = null) {
+    window.openTxModal = function(editId = null, defaultType = 'expense', defaultDate = null, defaultCategory = null) {
       const modal = document.getElementById('tx-modal');
       const form = document.getElementById('tx-form');
       form.reset();
@@ -3248,6 +3269,13 @@
         setModalTxType(defaultType);
         setModalNeedWant('need');
         document.getElementById('tx-date').value = defaultDate || todayISO();
+        if (defaultCategory) {
+          document.getElementById('tx-category').value = defaultCategory;
+          if (defaultCategory === 'Bank Interest') {
+            document.getElementById('tx-method').value = 'Bank';
+            document.getElementById('tx-title').value = 'Savings Account Interest';
+          }
+        }
       }
       modal.classList.remove('hidden');
     };
@@ -3357,6 +3385,41 @@
         showToast(`Removed "${name}"`);
         renderApp();
       }
+    };
+
+    let deferredInstallPrompt = null;
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+    });
+
+    window.triggerAddToHome = async function() {
+      if (deferredInstallPrompt) {
+        deferredInstallPrompt.prompt();
+        const res = await deferredInstallPrompt.userChoice;
+        if (res && res.outcome === 'accepted') showToast('MoneyFlow added to Home Screen');
+        deferredInstallPrompt = null;
+        return;
+      }
+      openConfirmDialog({
+        title: 'Add MoneyFlow to Home Screen',
+        message: 'Android Chrome local (content://) files par direct shortcut block karta hai. Home Screen icon lagane ke 2 aasan tarike:',
+        confirmText: 'Samajh Gaya',
+        confirmClass: 'bg-emerald-600 text-white',
+        extraHTML: `
+          <div class="space-y-2.5 text-xs text-[var(--text-secondary)] leading-relaxed">
+            <div class="p-3 rounded-xl bg-[var(--bg-subtle)]">
+              <strong class="text-[var(--text-primary)] block mb-0.5">1. Real App Icon (30 sec — 100% Private):</strong>
+              <code>moneyflow.html</code> ko <strong>app.netlify.com/drop</strong> par upload karein, phir us <code>https://</code> link ko Chrome me kholkar <strong>⋮ → Add to Home screen</strong> tap karein. Data phir bhi sirf aapke phone me rahega.
+            </div>
+            <div class="p-3 rounded-xl bg-[var(--bg-subtle)]">
+              <strong class="text-[var(--text-primary)] block mb-0.5">2. Phone File Manager Shortcut:</strong>
+              Phone ke <strong>Files</strong> app me <code>moneyflow.html</code> par long-press karein aur <strong>Create shortcut / Add to Home screen</strong> chunein (ya Chrome me <strong>★ Star</strong> bookmark kar lein).
+            </div>
+          </div>
+        `,
+        onConfirm: async () => true
+      });
     };
 
     window.toggleTheme = async function() {
