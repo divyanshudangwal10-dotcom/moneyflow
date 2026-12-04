@@ -446,6 +446,7 @@
         category: 'all',
         method: 'all',
         account: 'all',
+        needWant: 'all',
         sort: 'date-desc'
       },
       analyticsScope: 'month', // 'month' | 'year'
@@ -663,14 +664,13 @@
           else { onlineOut += amt; cashIn += amt; }
         } else if (t.type === 'refund' || t.type === 'refund_in') {
           if (isCash) cashIn += amt; else if (isCoins) coinsIn += amt; else onlineIn += amt;
-          const isRecovery = t.category === 'Kitchen Recovery' || t.category === 'Advance Recovery';
-          if (!isRecovery) {
-            if (t.category === 'General Refund' || t.category === 'Other Refund') {
-              generalRefundTotal += amt;
-            } else {
-              const baseCat = (t.category || '').endsWith(' Refund') ? t.category.slice(0, -7) : (t.category || '');
-              if (baseCat) refundByCat[baseCat] = (refundByCat[baseCat] || 0) + amt;
-            }
+          if (t.category === 'General Refund' || t.category === 'Other Refund') {
+            generalRefundTotal += amt;
+          } else {
+            const baseCat = t.category === 'Kitchen Recovery' ? 'Kitchen'
+              : t.category === 'Advance Recovery' ? 'Other'
+              : ((t.category || '').endsWith(' Refund') ? t.category.slice(0, -7) : (t.category || ''));
+            if (baseCat) refundByCat[baseCat] = (refundByCat[baseCat] || 0) + amt;
           }
         } else if (t.type === 'income') {
           income += amt;
@@ -800,7 +800,7 @@
         const dStr = `${ym}-${String(d).padStart(2,'0')}`;
         const dayTxs = state.transactions.filter(t => t.date === dStr);
         const expTxs = dayTxs.filter(t => t.type === 'expense' || (state.settings.countSavingsAsExpense && t.type === 'savings'));
-        const refTxs = dayTxs.filter(t => (t.type === 'refund' || t.type === 'refund_in') && t.category !== 'Kitchen Recovery' && t.category !== 'Advance Recovery');
+        const refTxs = dayTxs.filter(t => t.type === 'refund' || t.type === 'refund_in');
         dayExpByCat[dStr] = {};
         let spend = 0;
         expTxs.forEach(t => {
@@ -826,7 +826,9 @@
             rem -= off;
           }
         } else {
-          const baseCat = (r.category || '').endsWith(' Refund') ? r.category.slice(0, -7) : (r.category || '');
+          const baseCat = r.category === 'Kitchen Recovery' ? 'Kitchen'
+            : r.category === 'Advance Recovery' ? 'Other'
+            : ((r.category || '').endsWith(' Refund') ? r.category.slice(0, -7) : (r.category || ''));
           const sameOff = Math.min(dayExpByCat[dStr][baseCat] || 0, rem);
           if (sameOff > 0) {
             dayExpByCat[dStr][baseCat] -= sameOff;
@@ -1161,7 +1163,11 @@
 
       document.querySelectorAll('[data-nav]').forEach(btn => {
         btn.addEventListener('click', () => {
-          state.activeTab = btn.getAttribute('data-nav');
+          const target = btn.getAttribute('data-nav');
+          if (target === 'transactions') {
+            state.txFilters = { search: '', scope: 'month', dateFrom: '', dateTo: '', type: 'all', category: 'all', method: 'all', account: 'all', needWant: 'all', sort: 'date-desc' };
+          }
+          state.activeTab = target;
           document.getElementById('mobile-more-modal').classList.add('hidden');
           renderApp();
         });
@@ -1214,6 +1220,23 @@
       if (window.lucide) lucide.createIcons();
     }
 
+    window.openHistoryPreset = function(opts = {}) {
+      state.txFilters = {
+        search: '',
+        scope: opts.scope || 'month',
+        dateFrom: opts.dateFrom || '',
+        dateTo: opts.dateTo || '',
+        type: opts.type || 'all',
+        category: 'all',
+        method: opts.method || 'all',
+        account: opts.account || 'all',
+        needWant: opts.needWant || 'all',
+        sort: 'date-desc'
+      };
+      state.activeTab = 'transactions';
+      renderApp();
+    };
+
     // --- 7A. DASHBOARD ---
     function renderDashboard(container) {
       const ym = state.selectedMonth;
@@ -1228,12 +1251,12 @@
       const showOnboarding = !state.settings.onboardingDismissed && state.transactions.length === 0 && state.investments.length === 0 && state.emis.length === 0;
 
       const kpis = [
-        { label: 'Monthly Income', val: curr.income, prev: prev.income, sub: curr.interestIncome > 0 ? `Interest: ${formatINR(curr.interestIncome)}` : '', color: 'text-emerald-600 dark:text-emerald-400', bg: 'bg-emerald-500/10', icon: 'arrow-down-left', barColor: 'bg-emerald-500' },
-        { label: 'Total Expenses', val: curr.expense, prev: prev.expense, color: 'text-red-500', bg: 'bg-red-500/10', icon: 'arrow-up-right', barColor: 'bg-red-500' },
-        { label: 'Total Investments', val: curr.investment > 0 ? curr.investment : totalInvestedAllTime, prev: prev.investment, sub: curr.investment > 0 ? 'This month' : 'All-time', color: 'text-blue-500', bg: 'bg-blue-500/10', icon: 'trending-up', barColor: 'bg-blue-500' },
-        { label: 'Total Savings', val: curr.savings > 0 ? curr.savings : totalSavedAllTime, prev: prev.savings, sub: curr.savings > 0 ? 'This month' : 'Goals + logs', color: 'text-emerald-600 dark:text-emerald-400', bg: 'bg-emerald-500/10', icon: 'piggy-bank', barColor: 'bg-emerald-500' },
-        { label: 'EMI Payments', val: curr.emi, prev: prev.emi, color: 'text-amber-500', bg: 'bg-amber-500/10', icon: 'calendar-clock', barColor: 'bg-amber-500' },
-        { label: 'Available Balance', val: curr.availableBalance, prev: prev.availableBalance, sub: `This mo: ${curr.monthlyNet >= 0 ? '+' : ''}${formatINR(curr.monthlyNet)}`, color: curr.availableBalance >= 0 ? 'text-[var(--text-primary)]' : 'text-red-500', bg: 'bg-slate-500/10', icon: 'wallet', barColor: 'bg-emerald-500' }
+        { label: 'Monthly Income', preset: "{type:'income',scope:'month'}", val: curr.income, prev: prev.income, sub: curr.interestIncome > 0 ? `Interest: ${formatINR(curr.interestIncome)}` : '', color: 'text-emerald-600 dark:text-emerald-400', bg: 'bg-emerald-500/10', icon: 'arrow-down-left', barColor: 'bg-emerald-500' },
+        { label: 'Total Expenses', preset: "{type:'expense',scope:'month'}", val: curr.expense, prev: prev.expense, color: 'text-red-500', bg: 'bg-red-500/10', icon: 'arrow-up-right', barColor: 'bg-red-500' },
+        { label: 'Total Investments', preset: `{type:'investment',scope:'${curr.investment > 0 ? 'month' : 'all'}'}`, val: curr.investment > 0 ? curr.investment : totalInvestedAllTime, prev: prev.investment, sub: curr.investment > 0 ? 'This month' : 'All-time', color: 'text-blue-500', bg: 'bg-blue-500/10', icon: 'trending-up', barColor: 'bg-blue-500' },
+        { label: 'Total Savings', preset: `{type:'savings',scope:'${curr.savings > 0 ? 'month' : 'all'}'}`, val: curr.savings > 0 ? curr.savings : totalSavedAllTime, prev: prev.savings, sub: curr.savings > 0 ? 'This month' : 'Goals + logs', color: 'text-emerald-600 dark:text-emerald-400', bg: 'bg-emerald-500/10', icon: 'piggy-bank', barColor: 'bg-emerald-500' },
+        { label: 'EMI Payments', preset: "{type:'emi',scope:'month'}", val: curr.emi, prev: prev.emi, color: 'text-amber-500', bg: 'bg-amber-500/10', icon: 'calendar-clock', barColor: 'bg-amber-500' },
+        { label: 'Available Balance', preset: "{type:'all',scope:'all'}", val: curr.availableBalance, prev: prev.availableBalance, sub: `This mo: ${curr.monthlyNet >= 0 ? '+' : ''}${formatINR(curr.monthlyNet)}`, color: curr.availableBalance >= 0 ? 'text-[var(--text-primary)]' : 'text-red-500', bg: 'bg-slate-500/10', icon: 'wallet', barColor: 'bg-emerald-500' }
       ];
 
       const insights = generateRealInsights(ym);
@@ -1246,7 +1269,7 @@
       const recentTxs = [...curr.txs].sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt || 0) - (a.createdAt || 0) || (b.id || '').localeCompare(a.id || '')).slice(0, 6);
       const tToday = todayISO();
       const todayExpTxs = state.transactions.filter(t => t.date === tToday && (t.type === 'expense' || (state.settings.countSavingsAsExpense && t.type === 'savings')));
-      const todayRefTxs = state.transactions.filter(t => t.date === tToday && (t.type === 'refund' || t.type === 'refund_in') && t.category !== 'Kitchen Recovery' && t.category !== 'Advance Recovery');
+      const todayRefTxs = state.transactions.filter(t => t.date === tToday && (t.type === 'refund' || t.type === 'refund_in'));
       const todayExpByCat = {};
       todayExpTxs.forEach(t => { todayExpByCat[t.category] = (todayExpByCat[t.category] || 0) + (Number(t.amount) || 0); });
       let todaySpendTotal = todayExpTxs.reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
@@ -1259,7 +1282,9 @@
         if (r.category === 'General Refund' || r.category === 'Other Refund') {
           offset = Math.min(todaySpendTotal, amt);
         } else {
-          const baseCat = (r.category || '').endsWith(' Refund') ? r.category.slice(0, -7) : (r.category || '');
+          const baseCat = r.category === 'Kitchen Recovery' ? 'Kitchen'
+            : r.category === 'Advance Recovery' ? 'Other'
+            : ((r.category || '').endsWith(' Refund') ? r.category.slice(0, -7) : (r.category || ''));
           offset = Math.min(todayExpByCat[baseCat] || 0, amt);
           if (todayExpByCat[baseCat]) todayExpByCat[baseCat] -= offset;
         }
@@ -1315,14 +1340,14 @@
             ${kpis.map(k => {
               const delta = calcPctDelta(k.val, k.prev);
               return `
-                <div class="mf-card mf-card-hover p-4 sm:p-6 flex flex-col justify-between gap-3 sm:gap-4 min-w-0">
-                  <div class="flex items-center justify-between gap-2">
+                <button type="button" onclick="openHistoryPreset(${k.preset})" class="mf-card mf-card-hover p-4 sm:p-6 flex flex-col justify-between gap-3 sm:gap-4 min-w-0 text-left w-full cursor-pointer">
+                  <div class="flex items-center justify-between gap-2 w-full">
                     <span class="text-[11px] sm:text-xs font-medium tracking-wide text-[var(--text-secondary)] truncate">${k.label}</span>
                     <div class="w-8 h-8 sm:w-9 sm:h-9 rounded-xl ${k.bg} flex items-center justify-center shrink-0 ${k.color}">
                       <i data-lucide="${k.icon}" class="w-4 h-4"></i>
                     </div>
                   </div>
-                  <div class="min-w-0">
+                  <div class="min-w-0 w-full">
                     <div class="text-lg sm:text-[26px] leading-tight font-bold tracking-[-0.025em] tabular-nums value-updated truncate ${k.color}">${formatINR(k.val)}</div>
                     <div class="flex items-center justify-between gap-1.5 mt-2">
                       <span class="inline-flex items-center px-1.5 sm:px-2 py-0.5 rounded-md bg-[var(--bg-subtle)] text-[10px] sm:text-[11px] font-medium text-[var(--text-secondary)] truncate">${k.sub ? k.sub + ' · ' : ''}${delta.text}</span>
@@ -1331,23 +1356,23 @@
                       </div>
                     </div>
                   </div>
-                </div>
+                </button>
               `;
             }).join('')}
           </div>
 
           <!-- Today's Spending Card -->
           <div class="mf-card mf-card-hover p-4 sm:p-5 flex items-center justify-between gap-4">
-            <div class="min-w-0 space-y-1">
+            <button type="button" onclick="openHistoryPreset({type:'expense',scope:'custom',dateFrom:'${tToday}',dateTo:'${tToday}'})" class="min-w-0 space-y-1 text-left flex-1 cursor-pointer">
               <div class="flex items-center gap-2">
-                <span class="text-xs font-medium text-[var(--text-secondary)]">Today's Spending</span>
+                <span class="text-xs font-medium text-[var(--text-secondary)]">Today's Spending →</span>
                 <span class="px-2 py-0.5 rounded-md bg-red-500/10 text-red-500 text-[10px] font-semibold">${tToday}</span>
               </div>
               <div class="text-xl sm:text-2xl font-bold tracking-tight tabular-nums text-red-500">${formatINR(todaySpendTotal)}</div>
               <p class="text-[11px] text-[var(--text-secondary)] tabular-nums">
                 Cash: <strong>${formatINR(todayCashSpend)}</strong> · Coins: <strong>${formatINR(todayCoinsSpend)}</strong> · Online: <strong>${formatINR(todayOnlineSpend)}</strong>
               </p>
-            </div>
+            </button>
             <button type="button" onclick="openTxModal(null, 'expense', '${tToday}')" class="px-3.5 py-2 rounded-xl bg-red-500/10 text-red-500 hover:bg-red-500/20 text-xs font-semibold shrink-0 transition-colors">+ Spend Today</button>
           </div>
 
@@ -1358,29 +1383,29 @@
             const wantPct = nwTotal > 0 ? 100 - needPct : 0;
             return `
               <div class="grid grid-cols-2 gap-3 sm:gap-5">
-                <div class="mf-card mf-card-hover p-4 sm:p-5 flex items-center justify-between gap-2">
+                <button type="button" onclick="openHistoryPreset({type:'expense',scope:'month',needWant:'need'})" class="mf-card mf-card-hover p-4 sm:p-5 flex items-center justify-between gap-2 text-left w-full cursor-pointer">
                   <div class="min-w-0">
                     <div class="flex items-center gap-1.5">
-                      <span class="text-[11px] sm:text-xs font-medium text-[var(--text-secondary)] truncate">Need (Zaroori)</span>
+                      <span class="text-[11px] sm:text-xs font-medium text-[var(--text-secondary)] truncate">Need (Zaroori) →</span>
                       <span class="px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-[10px] font-semibold tabular-nums">${needPct}%</span>
                     </div>
                     <div class="text-lg sm:text-2xl font-bold text-emerald-600 dark:text-emerald-400 tabular-nums mt-1">${formatINR(curr.needTotal)}</div>
-                    <span class="text-[10px] sm:text-[11px] text-[var(--text-secondary)]">This month</span>
+                    <span class="text-[10px] sm:text-[11px] text-[var(--text-secondary)]">Tap for history</span>
                   </div>
                   <div class="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0"><i data-lucide="shield-check" class="w-4 h-4"></i></div>
-                </div>
+                </button>
 
-                <div class="mf-card mf-card-hover p-4 sm:p-5 flex items-center justify-between gap-2">
+                <button type="button" onclick="openHistoryPreset({type:'expense',scope:'month',needWant:'want'})" class="mf-card mf-card-hover p-4 sm:p-5 flex items-center justify-between gap-2 text-left w-full cursor-pointer">
                   <div class="min-w-0">
                     <div class="flex items-center gap-1.5">
-                      <span class="text-[11px] sm:text-xs font-medium text-[var(--text-secondary)] truncate">Want (Shauk)</span>
+                      <span class="text-[11px] sm:text-xs font-medium text-[var(--text-secondary)] truncate">Want (Shauk) →</span>
                       <span class="px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-500 text-[10px] font-semibold tabular-nums">${wantPct}%</span>
                     </div>
                     <div class="text-lg sm:text-2xl font-bold text-amber-500 tabular-nums mt-1">${formatINR(curr.wantTotal)}</div>
-                    <span class="text-[10px] sm:text-[11px] text-[var(--text-secondary)]">This month</span>
+                    <span class="text-[10px] sm:text-[11px] text-[var(--text-secondary)]">Tap for history</span>
                   </div>
                   <div class="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-amber-500/10 text-amber-500 flex items-center justify-center shrink-0"><i data-lucide="sparkles" class="w-4 h-4"></i></div>
-                </div>
+                </button>
               </div>
             `;
           })()}
@@ -1789,6 +1814,8 @@
         if (f.account === 'SBI' && t.onlineAccount !== 'SBI' && !(t.type === 'transfer' && (t.category === 'SBI to Slice' || t.category === 'Slice to SBI'))) return false;
         if (f.account === 'Slice' && t.onlineAccount !== 'Slice' && !(t.type === 'transfer' && (t.category === 'SBI to Slice' || t.category === 'Slice to SBI'))) return false;
         if (f.account === 'unassigned' && (t.paymentMethod === 'Cash' || t.paymentMethod === 'Coins' || t.onlineAccount || (t.type === 'transfer' && (t.category === 'SBI to Slice' || t.category === 'Slice to SBI')))) return false;
+        if (f.needWant === 'need' && (t.type !== 'expense' || t.needWant === 'want' || (!t.needWant && t.isUnnecessary))) return false;
+        if (f.needWant === 'want' && (t.type !== 'expense' || (t.needWant !== 'want' && !t.isUnnecessary))) return false;
         if (f.search) {
           const q = f.search.toLowerCase();
           if (!(t.title.toLowerCase().includes(q) || (t.notes||'').toLowerCase().includes(q) || t.category.toLowerCase().includes(q))) return false;
@@ -1872,10 +1899,30 @@
                   <option value="Slice" ${f.account==='Slice'?'selected':''}>Slice</option>
                   <option value="unassigned" ${f.account==='unassigned'?'selected':''}>Untagged Online</option>
                 </select>
+                <select id="f-needwant" class="px-2.5 py-1.5 rounded-lg bg-[var(--bg-subtle)] text-xs focus:outline-none">
+                  <option value="all" ${f.needWant==='all'?'selected':''}>Need & Want</option>
+                  <option value="need" ${f.needWant==='need'?'selected':''}>Only Need</option>
+                  <option value="want" ${f.needWant==='want'?'selected':''}>Only Want</option>
+                </select>
               </div>
               <button type="button" id="f-reset" class="text-xs text-emerald-600 dark:text-emerald-400 hover:underline">Reset Filters</button>
             </div>
           </div>
+
+          ${(() => {
+            if (f.type !== 'expense' || f.scope !== 'month') return '';
+            const ms = getMonthSummary(state.selectedMonth);
+            const gross = list.reduce((a, t) => a + (Number(t.amount)||0), 0);
+            const net = f.needWant === 'need' ? ms.needTotal : f.needWant === 'want' ? ms.wantTotal : ms.expense;
+            const refDed = Math.max(0, gross - net);
+            if (refDed === 0) return '';
+            return `
+              <div class="mf-card p-3.5 px-4 flex flex-wrap items-center justify-between gap-2 border-emerald-500/30 bg-emerald-500/5 text-xs">
+                <span class="text-[var(--text-secondary)]">Spent: <strong class="text-[var(--text-primary)] tabular-nums">${formatINR(gross)}</strong> − Refunds: <strong class="text-emerald-600 dark:text-emerald-400 tabular-nums">${formatINR(refDed)}</strong></span>
+                <span class="font-semibold">Net ${f.needWant === 'need' ? 'Need' : f.needWant === 'want' ? 'Want' : 'Expense'}: <strong class="text-red-500 tabular-nums">${formatINR(net)}</strong></span>
+              </div>
+            `;
+          })()}
 
           ${f.account === 'unassigned' && list.length > 0 ? `
             <div class="mf-card p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-blue-500/30 bg-blue-500/5">
@@ -1970,10 +2017,11 @@
       bind('f-sort', 'sort');
       bind('f-method', 'method');
       bind('f-account', 'account');
+      bind('f-needwant', 'needWant');
       bind('f-from', 'dateFrom');
       bind('f-to', 'dateTo');
       document.getElementById('f-reset').onclick = () => {
-        state.txFilters = { search: '', scope: 'month', dateFrom: '', dateTo: '', type: 'all', category: 'all', method: 'all', account: 'all', sort: 'date-desc' };
+        state.txFilters = { search: '', scope: 'month', dateFrom: '', dateTo: '', type: 'all', category: 'all', method: 'all', account: 'all', needWant: 'all', sort: 'date-desc' };
         renderApp();
       };
     }
@@ -2994,15 +3042,14 @@
           monthExp[m] = (monthExp[m]||0) + a;
         }
         else if (t.type === 'refund' || t.type === 'refund_in') {
-          const isRecovery = t.category === 'Kitchen Recovery' || t.category === 'Advance Recovery';
-          if (!isRecovery) {
-            if (t.category === 'General Refund' || t.category === 'Other Refund') {
-              generalRef += a;
-              if (monthExp[m]) monthExp[m] = Math.max(0, monthExp[m] - a);
-            } else {
-              const baseCat = (t.category || '').endsWith(' Refund') ? t.category.slice(0, -7) : (t.category || '');
-              if (baseCat) refCat[baseCat] = (refCat[baseCat]||0) + a;
-            }
+          if (t.category === 'General Refund' || t.category === 'Other Refund') {
+            generalRef += a;
+            if (monthExp[m]) monthExp[m] = Math.max(0, monthExp[m] - a);
+          } else {
+            const baseCat = t.category === 'Kitchen Recovery' ? 'Kitchen'
+              : t.category === 'Advance Recovery' ? 'Other'
+              : ((t.category || '').endsWith(' Refund') ? t.category.slice(0, -7) : (t.category || ''));
+            if (baseCat) refCat[baseCat] = (refCat[baseCat]||0) + a;
           }
         }
         else if (t.type === 'income') totalInc += a;
