@@ -1094,6 +1094,18 @@
         }
       });
 
+      if (state.transactions.length > 0) {
+        const co = getAllTimeCashOnline();
+        const hasSbi = state.transactions.some(t => t.onlineAccount === 'SBI' || (t.type === 'transfer' && (t.category === 'SBI to Slice' || t.category === 'Slice to SBI')));
+        const hasSlice = state.transactions.some(t => t.onlineAccount === 'Slice' || (t.type === 'transfer' && (t.category === 'SBI to Slice' || t.category === 'Slice to SBI')));
+        if (hasSbi && co.sbiNet <= 30) {
+          alerts.push({ type: 'danger', text: `SBI Low Balance: sirf ${formatINR(co.sbiNet)} bache hain (₹30 se kam/barabar).` });
+        }
+        if (hasSlice && co.sliceNet <= 50) {
+          alerts.push({ type: 'danger', text: `Slice Low Balance: sirf ${formatINR(co.sliceNet)} bache hain (₹50 se kam/barabar).` });
+        }
+      }
+
       const dot = document.getElementById('notif-dot');
       const list = document.getElementById('notif-list');
       if (alerts.length > 0) {
@@ -1278,6 +1290,26 @@
             </div>
           ` : ''}
 
+          <!-- Low Balance Alerts (SBI <= ₹30, Slice <= ₹50) -->
+          ${(() => {
+            if (state.transactions.length === 0) return '';
+            const hasSbi = state.transactions.some(t => t.onlineAccount === 'SBI' || (t.type === 'transfer' && (t.category === 'SBI to Slice' || t.category === 'Slice to SBI')));
+            const hasSlice = state.transactions.some(t => t.onlineAccount === 'Slice' || (t.type === 'transfer' && (t.category === 'SBI to Slice' || t.category === 'Slice to SBI')));
+            const lowAlerts = [];
+            if (hasSbi && allCashOnline.sbiNet <= 30) lowAlerts.push(`SBI me sirf <strong>${formatINR(allCashOnline.sbiNet)}</strong> bache hain (₹30 limit alert)`);
+            if (hasSlice && allCashOnline.sliceNet <= 50) lowAlerts.push(`Slice me sirf <strong>${formatINR(allCashOnline.sliceNet)}</strong> bache hain (₹50 limit alert)`);
+            if (lowAlerts.length === 0) return '';
+            return `
+              <div class="mf-card p-4 border-red-500/40 bg-red-500/10 flex items-start gap-3">
+                <i data-lucide="alert-triangle" class="w-5 h-5 text-red-500 shrink-0 mt-0.5"></i>
+                <div class="space-y-1 text-xs text-red-600 dark:text-red-400">
+                  <div class="font-semibold text-sm text-red-600 dark:text-red-400">Low Balance Reminder</div>
+                  ${lowAlerts.map(a => `<div>• ${a}</div>`).join('')}
+                </div>
+              </div>
+            `;
+          })()}
+
           <!-- 6 KPI Cards (2 per row) -->
           <div class="grid grid-cols-2 gap-3 sm:gap-5">
             ${kpis.map(k => {
@@ -1436,13 +1468,13 @@
                 </div>
               </div>
               <div class="grid grid-cols-2 gap-2 pt-2 border-t border-[var(--border-subtle)]">
-                <button type="button" onclick="state.txFilters.method='online_all';state.txFilters.account='SBI';state.activeTab='transactions';renderApp()" class="p-2.5 rounded-xl bg-[var(--bg-subtle)] hover:bg-blue-500/10 text-left transition-colors">
-                  <span class="text-[10px] font-semibold text-blue-500 block">SBI →</span>
-                  <span class="text-sm font-bold tabular-nums ${allCashOnline.sbiNet >= 0 ? 'text-[var(--text-primary)]' : 'text-red-500'}">${formatINR(allCashOnline.sbiNet)}</span>
+                <button type="button" onclick="state.txFilters.method='online_all';state.txFilters.account='SBI';state.activeTab='transactions';renderApp()" class="p-2.5 rounded-xl bg-[var(--bg-subtle)] hover:bg-blue-500/10 text-left transition-colors ${allCashOnline.sbiNet <= 30 && state.transactions.some(t => t.onlineAccount === 'SBI') ? 'ring-1 ring-red-500/50' : ''}">
+                  <div class="flex items-center justify-between"><span class="text-[10px] font-semibold text-blue-500">SBI →</span>${allCashOnline.sbiNet <= 30 && state.transactions.some(t => t.onlineAccount === 'SBI') ? '<span class="text-[9px] font-bold text-red-500">LOW</span>' : ''}</div>
+                  <span class="text-sm font-bold tabular-nums ${allCashOnline.sbiNet > 30 ? 'text-[var(--text-primary)]' : 'text-red-500'}">${formatINR(allCashOnline.sbiNet)}</span>
                 </button>
-                <button type="button" onclick="state.txFilters.method='online_all';state.txFilters.account='Slice';state.activeTab='transactions';renderApp()" class="p-2.5 rounded-xl bg-[var(--bg-subtle)] hover:bg-purple-500/10 text-left transition-colors">
-                  <span class="text-[10px] font-semibold text-purple-500 block">Slice →</span>
-                  <span class="text-sm font-bold tabular-nums ${allCashOnline.sliceNet >= 0 ? 'text-[var(--text-primary)]' : 'text-red-500'}">${formatINR(allCashOnline.sliceNet)}</span>
+                <button type="button" onclick="state.txFilters.method='online_all';state.txFilters.account='Slice';state.activeTab='transactions';renderApp()" class="p-2.5 rounded-xl bg-[var(--bg-subtle)] hover:bg-purple-500/10 text-left transition-colors ${allCashOnline.sliceNet <= 50 && state.transactions.some(t => t.onlineAccount === 'Slice') ? 'ring-1 ring-red-500/50' : ''}">
+                  <div class="flex items-center justify-between"><span class="text-[10px] font-semibold text-purple-500">Slice →</span>${allCashOnline.sliceNet <= 50 && state.transactions.some(t => t.onlineAccount === 'Slice') ? '<span class="text-[9px] font-bold text-red-500">LOW</span>' : ''}</div>
+                  <span class="text-sm font-bold tabular-nums ${allCashOnline.sliceNet > 50 ? 'text-[var(--text-primary)]' : 'text-red-500'}">${formatINR(allCashOnline.sliceNet)}</span>
                 </button>
               </div>
               ${allCashOnline.unassignedOnlineNet !== 0 ? `
@@ -3741,6 +3773,9 @@
         if (!state.settings.onboardingDismissed) await saveSetting('onboardingDismissed', true);
         document.getElementById('tx-modal').classList.add('hidden');
         showToast(idx >= 0 ? 'Transaction updated' : 'Transaction saved');
+        const coAfter = getAllTimeCashOnline();
+        if (onlineAccount === 'SBI' && coAfter.sbiNet <= 30) showToast(`Alert: SBI balance ${formatINR(coAfter.sbiNet)} (₹30 se kam!)`, 'error');
+        if (onlineAccount === 'Slice' && coAfter.sliceNet <= 50) showToast(`Alert: Slice balance ${formatINR(coAfter.sliceNet)} (₹50 se kam!)`, 'error');
         renderApp();
       };
 
