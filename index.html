@@ -1342,43 +1342,77 @@
             const base = (rule.baseBudget !== undefined && rule.baseBudget !== null) ? Number(rule.baseBudget) : 3000;
             const savInvActual = (curr.savings || 0) + (curr.investment || 0);
             const items = [
-              { label: 'Need', pct: rule.need, actual: curr.needTotal, target: base * (rule.need / 100), bar: 'bg-emerald-500', text: 'text-emerald-600 dark:text-emerald-400', overIsBad: true },
-              { label: 'Saving / Invest', pct: rule.invest, actual: savInvActual, target: base * (rule.invest / 100), bar: 'bg-blue-500', text: 'text-blue-500', overIsBad: false },
-              { label: 'Want', pct: rule.want, actual: curr.wantTotal, target: base * (rule.want / 100), bar: 'bg-amber-500', text: 'text-amber-500', overIsBad: true }
+              { label: 'Need (Zaroori)', pct: rule.need, actual: Math.round(curr.needTotal || 0), target: Math.round(base * (rule.need / 100)), bar: 'bg-emerald-500', text: 'text-emerald-600 dark:text-emerald-400', overIsBad: true, preset: "{type:'expense',scope:'month',needWant:'need'}" },
+              { label: 'Saving / Invest', pct: rule.invest, actual: Math.round(savInvActual), target: Math.round(base * (rule.invest / 100)), bar: 'bg-blue-500', text: 'text-blue-500', overIsBad: false, preset: "{type:'savings',scope:'month'}" },
+              { label: 'Want (Shauk)', pct: rule.want, actual: Math.round(curr.wantTotal || 0), target: Math.round(base * (rule.want / 100)), bar: 'bg-amber-500', text: 'text-amber-500', overIsBad: true, preset: "{type:'expense',scope:'month',needWant:'want'}" }
             ];
+            const overItems = items.filter(it => it.overIsBad && it.target > 0 && it.actual > it.target);
             return `
-              <div class="mf-card p-4 sm:p-5 space-y-3.5">
+              <div class="mf-card p-4 sm:p-5 space-y-3">
                 <div class="flex items-center justify-between gap-2">
                   <div>
                     <h2 class="text-xs sm:text-sm font-semibold flex items-center gap-1.5">
                       <i data-lucide="sliders-horizontal" class="w-4 h-4 text-emerald-500"></i>
                       Money Rule (${rule.need}% Need · ${rule.invest}% Save/Invest · ${rule.want}% Want)
                     </h2>
-                    <p class="text-[11px] text-[var(--text-secondary)]">Rule Budget: <strong class="text-[var(--text-primary)] tabular-nums">${formatINR(base)}</strong></p>
+                    <p class="text-[11px] text-[var(--text-secondary)]">Total Rule Budget: <strong class="text-[var(--text-primary)] tabular-nums">${formatINR(base)}</strong></p>
                   </div>
                   <button type="button" onclick="openRuleModal()" class="px-3 py-1.5 rounded-xl bg-[var(--bg-subtle)] hover:opacity-80 text-[11px] font-semibold shrink-0">Edit Rule</button>
                 </div>
-                <div class="grid grid-cols-3 gap-2.5 sm:gap-4">
+                <div class="space-y-2.5">
                   ${items.map(it => {
                     const usedPct = it.target > 0 ? Math.round((it.actual / it.target) * 100) : 0;
-                    const barColor = it.overIsBad && usedPct > 100 ? 'bg-red-500' : it.bar;
+                    const diff = it.target - it.actual;
+                    const isOver = it.overIsBad && it.target > 0 && diff < 0;
+                    const barColor = isOver ? 'bg-red-500' : it.bar;
+                    let statusBadge = '';
+                    let detailLine = '';
+                    if (it.target <= 0) {
+                      statusBadge = '<span class="px-2 py-0.5 rounded-lg bg-[var(--bg-card)] text-[10px] font-semibold text-[var(--text-secondary)]">No budget set</span>';
+                      detailLine = `Used: <strong class="text-[var(--text-primary)]">${formatINR(it.actual)}</strong>`;
+                    } else if (it.overIsBad) {
+                      if (diff >= 0) {
+                        statusBadge = `<span class="px-2 py-0.5 rounded-lg bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[10.5px] font-bold tabular-nums">${formatINR(diff)} left</span>`;
+                        detailLine = `<strong class="text-[var(--text-primary)]">${formatINR(it.actual)}</strong> used of <strong class="text-[var(--text-primary)]">${formatINR(it.target)}</strong> (${usedPct}%) · <strong class="text-emerald-600 dark:text-emerald-400">${formatINR(diff)} left</strong>`;
+                      } else {
+                        const overAmt = Math.abs(diff);
+                        statusBadge = `<span class="px-2 py-0.5 rounded-lg bg-red-500/15 text-red-500 text-[10.5px] font-bold tabular-nums">${formatINR(overAmt)} over budget!</span>`;
+                        detailLine = `<strong class="text-red-500">${formatINR(it.actual)}</strong> used of <strong class="text-[var(--text-primary)]">${formatINR(it.target)}</strong> (${usedPct}%) · <strong class="text-red-500">${formatINR(overAmt)} over budget</strong>`;
+                      }
+                    } else {
+                      if (diff > 0) {
+                        statusBadge = `<span class="px-2 py-0.5 rounded-lg bg-blue-500/15 text-blue-500 text-[10.5px] font-bold tabular-nums">${formatINR(diff)} left</span>`;
+                        detailLine = `<strong class="text-[var(--text-primary)]">${formatINR(it.actual)}</strong> saved/invested of <strong class="text-[var(--text-primary)]">${formatINR(it.target)}</strong> (${usedPct}%) · <strong class="text-blue-500">${formatINR(diff)} left</strong>`;
+                      } else {
+                        const extra = Math.abs(diff);
+                        statusBadge = `<span class="px-2 py-0.5 rounded-lg bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[10.5px] font-bold tabular-nums">Target reached!${extra > 0 ? ' +' + formatINR(extra) : ''}</span>`;
+                        detailLine = `<strong class="text-emerald-600 dark:text-emerald-400">${formatINR(it.actual)}</strong> saved/invested of <strong class="text-[var(--text-primary)]">${formatINR(it.target)}</strong> (${usedPct}%)`;
+                      }
+                    }
                     return `
-                      <div class="p-3 rounded-xl bg-[var(--bg-subtle)]/70 space-y-1.5 min-w-0">
-                        <div class="flex items-center justify-between gap-1">
-                          <span class="text-[10px] sm:text-xs font-medium text-[var(--text-secondary)] truncate">${it.label}</span>
-                          <span class="text-[10px] font-bold ${it.text}">${it.pct}%</span>
+                      <button type="button" onclick="openHistoryPreset(${it.preset})" class="w-full text-left p-3 rounded-xl bg-[var(--bg-subtle)]/70 hover:bg-[var(--bg-subtle)] transition-colors space-y-1.5 cursor-pointer border ${isOver ? 'border-red-500/40' : 'border-transparent'}">
+                        <div class="flex items-center justify-between gap-2 flex-wrap">
+                          <div class="flex items-center gap-1.5">
+                            <span class="text-xs font-semibold ${it.text}">${it.label}</span>
+                            <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[var(--bg-card)] text-[var(--text-secondary)]">${it.pct}%</span>
+                          </div>
+                          ${statusBadge}
                         </div>
-                        <div class="text-xs sm:text-base font-bold tabular-nums truncate ${it.overIsBad && it.target > 0 && it.actual > it.target ? 'text-red-500' : ''}">${formatINR(it.actual)}</div>
                         <div class="h-1.5 rounded-full bg-[var(--bg-card)] overflow-hidden">
                           <div class="h-full ${barColor} rounded-full transition-all duration-500" style="width:${it.target > 0 ? Math.min(100, usedPct) : 0}%"></div>
                         </div>
-                        <div class="text-[9.5px] sm:text-[10px] text-[var(--text-secondary)] tabular-nums truncate">
-                          ${it.target > 0 ? `of ${formatINR(it.target)} (${usedPct}%)` : 'No income yet'}
+                        <div class="text-[11px] text-[var(--text-secondary)] tabular-nums leading-snug">
+                          ${detailLine}
                         </div>
-                      </div>
+                      </button>
                     `;
                   }).join('')}
                 </div>
+                ${overItems.length > 0 ? `
+                  <div class="p-2.5 rounded-xl bg-red-500/10 border border-red-500/25 text-[11px] text-red-500 font-medium">
+                    ⚠️ ${overItems.map(o => `${o.label} is ${formatINR(o.actual - o.target)} over budget`).join(' · ')} — spend less in other categories to balance it out.
+                  </div>
+                ` : ''}
               </div>
             `;
           })()}
@@ -1865,8 +1899,8 @@
         if (f.account === 'SBI' && t.onlineAccount !== 'SBI' && !(t.type === 'transfer' && (t.category === 'SBI to Slice' || t.category === 'Slice to SBI'))) return false;
         if (f.account === 'Slice' && t.onlineAccount !== 'Slice' && !(t.type === 'transfer' && (t.category === 'SBI to Slice' || t.category === 'Slice to SBI'))) return false;
         if (f.account === 'unassigned' && (t.paymentMethod === 'Cash' || t.paymentMethod === 'Coins' || t.onlineAccount || (t.type === 'transfer' && (t.category === 'SBI to Slice' || t.category === 'Slice to SBI')))) return false;
-        if (f.needWant === 'need' && (t.type !== 'expense' || t.needWant === 'want' || (!t.needWant && t.isUnnecessary))) return false;
-        if (f.needWant === 'want' && (t.type !== 'expense' || (t.needWant !== 'want' && !t.isUnnecessary))) return false;
+        if (f.needWant === 'need' && ((t.type !== 'expense' && t.type !== 'emi') || t.needWant === 'want' || (!t.needWant && t.isUnnecessary))) return false;
+        if (f.needWant === 'want' && ((t.type !== 'expense' && t.type !== 'emi') || (t.needWant !== 'want' && !t.isUnnecessary))) return false;
         if (f.search) {
           const q = f.search.toLowerCase();
           if (!(t.title.toLowerCase().includes(q) || (t.notes||'').toLowerCase().includes(q) || t.category.toLowerCase().includes(q))) return false;
@@ -2012,7 +2046,7 @@
                           <div>${escapeHTML(t.title)}</div>
                           ${t.notes ? `<div class="text-[11px] text-[var(--text-secondary)] truncate max-w-xs">${escapeHTML(t.notes)}</div>` : ''}
                         </td>
-                        <td class="py-3 px-4 text-xs">${escapeHTML(t.category)} ${t.type === 'expense' ? ((t.needWant === 'want' || t.isUnnecessary) ? '<span class="ml-1 px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-500 text-[10px] font-semibold">Want</span>' : '<span class="ml-1 px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[10px] font-semibold">Need</span>') : ''}</td>
+                        <td class="py-3 px-4 text-xs">${escapeHTML(t.category)} ${(t.type === 'expense' || (t.type === 'emi' && (t.needWant || t.isUnnecessary !== undefined))) ? ((t.needWant === 'want' || t.isUnnecessary) ? '<span class="ml-1 px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-500 text-[10px] font-semibold">Want</span>' : '<span class="ml-1 px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[10px] font-semibold">Need</span>') : ''}</td>
                         <td class="py-3 px-4 text-xs capitalize">${t.type}</td>
                         <td class="py-3 px-4 text-xs text-[var(--text-secondary)]">${escapeHTML(t.paymentMethod)}${t.onlineAccount ? ` <span class="ml-1 px-1.5 py-0.5 rounded ${t.onlineAccount==='SBI'?'bg-blue-500/15 text-blue-500':'bg-purple-500/15 text-purple-500'} text-[10px] font-semibold">${escapeHTML(t.onlineAccount)}</span>` : ''}</td>
                         <td class="py-3 px-4 text-right tabular-nums">
@@ -2036,7 +2070,7 @@
                 <div class="mf-card p-4 flex items-center justify-between gap-3">
                   <div class="min-w-0">
                     <div class="font-medium text-sm truncate">${escapeHTML(t.title)}</div>
-                    <div class="text-xs text-[var(--text-secondary)] mt-0.5">${escapeHTML(t.category)} · ${escapeHTML(t.paymentMethod)}${t.onlineAccount ? ` <span class="px-1.5 py-0.5 rounded ${t.onlineAccount==='SBI'?'bg-blue-500/15 text-blue-500':'bg-purple-500/15 text-purple-500'} text-[10px] font-semibold">${escapeHTML(t.onlineAccount)}</span>` : ''} · ${t.date} ${t.type === 'expense' ? ((t.needWant === 'want' || t.isUnnecessary) ? '<span class="ml-1 px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-500 text-[10px] font-semibold">Want</span>' : '<span class="ml-1 px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[10px] font-semibold">Need</span>') : ''}</div>
+                    <div class="text-xs text-[var(--text-secondary)] mt-0.5">${escapeHTML(t.category)} · ${escapeHTML(t.paymentMethod)}${t.onlineAccount ? ` <span class="px-1.5 py-0.5 rounded ${t.onlineAccount==='SBI'?'bg-blue-500/15 text-blue-500':'bg-purple-500/15 text-purple-500'} text-[10px] font-semibold">${escapeHTML(t.onlineAccount)}</span>` : ''} · ${t.date} ${(t.type === 'expense' || (t.type === 'emi' && (t.needWant || t.isUnnecessary !== undefined))) ? ((t.needWant === 'want' || t.isUnnecessary) ? '<span class="ml-1 px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-500 text-[10px] font-semibold">Want</span>' : '<span class="ml-1 px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[10px] font-semibold">Need</span>') : ''}</div>
                   </div>
                   <div class="flex flex-col items-end gap-1 shrink-0">
                     <span class="text-sm font-semibold tabular-nums ${(t.type === 'income' || t.type === 'refund' || t.type === 'refund_in') ? 'text-emerald-600' : t.type === 'advance' ? 'text-purple-500' : t.type === 'transfer' ? 'text-sky-500' : 'text-red-500'}">${(t.type === 'income' || t.type === 'refund' || t.type === 'refund_in') ? '+' : t.type === 'transfer' ? '⇄ ' : '-'}${formatINR(t.amount)}</span>
@@ -2543,13 +2577,17 @@
       const activeEmis = state.emis.filter(e => e.paidInstallments < e.totalInstallments);
       const monthlyCommitment = activeEmis.reduce((s, e) => s + (Number(e.monthlyInstallment)||0), 0);
       const totalRemaining = activeEmis.reduce((s, e) => s + ((e.totalInstallments - e.paidInstallments) * (Number(e.monthlyInstallment)||0)), 0);
+      const needEmis = activeEmis.filter(e => (e.needWant || 'need') === 'need');
+      const wantEmis = activeEmis.filter(e => e.needWant === 'want');
+      const needMonthly = needEmis.reduce((s, e) => s + (Number(e.monthlyInstallment)||0), 0);
+      const wantMonthly = wantEmis.reduce((s, e) => s + (Number(e.monthlyInstallment)||0), 0);
 
       container.innerHTML = `
         <div class="space-y-6 fade-in">
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h2 class="text-lg font-semibold">EMI Manager</h2>
-              <p class="text-xs text-[var(--text-secondary)]">Installments are only marked paid when you manually confirm them</p>
+              <p class="text-xs text-[var(--text-secondary)]">Need (Sahi/Zaroori) vs Want (Shauk) tag karein taaki EMI decisions clear rahein</p>
             </div>
             <button id="add-emi-btn" type="button" class="px-4 py-2 rounded-xl bg-amber-600 text-white text-xs font-medium hover:bg-amber-500 self-start sm:self-auto">+ Add EMI</button>
           </div>
@@ -2565,20 +2603,41 @@
             </div>
           </div>
 
+          <div class="grid grid-cols-2 gap-3 sm:gap-4">
+            <div class="mf-card p-4 border border-emerald-500/20">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-semibold text-emerald-600 dark:text-emerald-400">Need (Sahi / Zaroori)</span>
+                <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">${needEmis.length} active</span>
+              </div>
+              <div class="text-lg sm:text-xl font-bold tabular-nums mt-1">${formatINR(needMonthly)}<span class="text-[11px] font-normal text-[var(--text-secondary)]">/mo</span></div>
+            </div>
+            <div class="mf-card p-4 border border-amber-500/20">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-semibold text-amber-500">Want (Shauk / Avoidable)</span>
+                <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-500">${wantEmis.length} active</span>
+              </div>
+              <div class="text-lg sm:text-xl font-bold text-amber-500 tabular-nums mt-1">${formatINR(wantMonthly)}<span class="text-[11px] font-normal text-[var(--text-secondary)]">/mo</span></div>
+            </div>
+          </div>
+
           ${state.emis.length === 0 ? `<div class="mf-card p-10 text-center text-sm text-[var(--text-secondary)]">No EMIs tracked yet.</div>` : `
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
               ${state.emis.map(e => {
                 const remInst = Math.max(0, e.totalInstallments - e.paidInstallments);
                 const pct = e.totalInstallments > 0 ? Math.round((e.paidInstallments / e.totalInstallments) * 100) : 0;
                 const done = remInst === 0;
+                const isWant = e.needWant === 'want';
                 return `
                   <div class="mf-card p-5 space-y-3">
-                    <div class="flex items-start justify-between">
+                    <div class="flex items-start justify-between gap-2">
                       <div>
-                        <h3 class="text-base font-semibold">${escapeHTML(e.name)}</h3>
-                        <p class="text-xs text-[var(--text-secondary)]">Loan: ${formatINR(e.totalAmount)} · ${formatINR(e.monthlyInstallment)}/mo</p>
+                        <div class="flex items-center gap-2 flex-wrap">
+                          <h3 class="text-base font-semibold">${escapeHTML(e.name)}</h3>
+                          <button type="button" onclick="toggleEmiNeedWant('${e.id}')" title="Tap to switch Need/Want" class="px-2 py-0.5 rounded-full text-[10px] font-bold cursor-pointer ${isWant ? 'bg-amber-500/15 text-amber-500' : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'}">${isWant ? 'Want (Shauk)' : 'Need (Zaroori)'}</button>
+                        </div>
+                        <p class="text-xs text-[var(--text-secondary)] mt-0.5">Loan: ${formatINR(e.totalAmount)} · ${formatINR(e.monthlyInstallment)}/mo</p>
                       </div>
-                      <span class="px-2.5 py-1 rounded-full text-[11px] font-semibold ${done ? 'bg-emerald-500/15 text-emerald-600' : 'bg-amber-500/15 text-amber-600'}">${done ? 'Completed' : 'Active'}</span>
+                      <span class="px-2.5 py-1 rounded-full text-[11px] font-semibold shrink-0 ${done ? 'bg-emerald-500/15 text-emerald-600' : 'bg-amber-500/15 text-amber-600'}">${done ? 'Completed' : 'Active'}</span>
                     </div>
                     <div class="h-2 rounded-full bg-[var(--bg-subtle)] overflow-hidden">
                       <div class="h-full ${done ? 'bg-emerald-500' : 'bg-amber-500'} rounded-full" style="width: ${pct}%"></div>
@@ -2589,7 +2648,10 @@
                     </div>
                     <div class="flex items-center justify-between pt-2 border-t border-[var(--border-subtle)]">
                       ${!done ? `<button type="button" onclick="markEmiPaid('${e.id}')" class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-medium hover:bg-emerald-500">Mark Installment Paid</button>` : '<span></span>'}
-                      <button type="button" onclick="deleteEmi('${e.id}')" class="text-xs text-red-500 hover:underline">Delete</button>
+                      <div class="flex items-center gap-3">
+                        <button type="button" onclick="toggleEmiNeedWant('${e.id}')" class="text-xs text-[var(--text-secondary)] hover:underline">Switch to ${isWant ? 'Need' : 'Want'}</button>
+                        <button type="button" onclick="deleteEmi('${e.id}')" class="text-xs text-red-500 hover:underline">Delete</button>
+                      </div>
                     </div>
                   </div>
                 `;
@@ -2610,6 +2672,13 @@
               <input id="e-name" type="text" placeholder="EMI Name (e.g., MacBook Pro EMI)" class="w-full px-3 py-2 rounded-xl bg-[var(--bg-subtle)] text-sm" />
               <input id="e-total" type="number" min="1" placeholder="Total Loan/Purchase Amount (₹)" class="w-full px-3 py-2 rounded-xl bg-[var(--bg-subtle)] text-sm" />
               <input id="e-inst" type="number" min="1" placeholder="Monthly Installment (₹)" class="w-full px-3 py-2 rounded-xl bg-[var(--bg-subtle)] text-sm" />
+              <div>
+                <label class="text-[10px] text-[var(--text-secondary)]">Spending Type (Sahi / Galat check)</label>
+                <select id="e-needwant" class="w-full px-3 py-2 rounded-xl bg-[var(--bg-subtle)] text-sm mt-0.5">
+                  <option value="need">Need (Zaroori — Sahi chiz)</option>
+                  <option value="want">Want (Shauk — Avoidable chiz)</option>
+                </select>
+              </div>
               <div class="grid grid-cols-2 gap-2">
                 <input id="e-count" type="number" min="1" placeholder="Total Months" class="w-full px-3 py-2 rounded-xl bg-[var(--bg-subtle)] text-sm" />
                 <input id="e-paid" type="number" min="0" value="0" placeholder="Already Paid" class="w-full px-3 py-2 rounded-xl bg-[var(--bg-subtle)] text-sm" />
@@ -2624,12 +2693,13 @@
             const name = document.getElementById('e-name').value.trim();
             const totalAmount = Number(document.getElementById('e-total').value);
             const monthlyInstallment = Number(document.getElementById('e-inst').value);
+            const needWant = document.getElementById('e-needwant').value || 'need';
             const totalInstallments = Number(document.getElementById('e-count').value);
             const paidInstallments = Number(document.getElementById('e-paid').value) || 0;
             const startDate = document.getElementById('e-start').value;
             const nextPaymentDate = document.getElementById('e-next').value;
             if (!name || !monthlyInstallment || !totalInstallments) { showToast('Fill required EMI fields', 'error'); return false; }
-            const emi = { id: uid(), name, totalAmount: totalAmount || monthlyInstallment * totalInstallments, monthlyInstallment, totalInstallments, paidInstallments, startDate, nextPaymentDate, createdAt: Date.now() };
+            const emi = { id: uid(), name, totalAmount: totalAmount || monthlyInstallment * totalInstallments, monthlyInstallment, needWant, totalInstallments, paidInstallments, startDate, nextPaymentDate, createdAt: Date.now() };
             state.emis.push(emi);
             await dbPut('emis', emi);
             showToast('EMI added');
@@ -2638,6 +2708,15 @@
         });
       };
     }
+
+    window.toggleEmiNeedWant = async function(id) {
+      const e = state.emis.find(x => x.id === id);
+      if (!e) return;
+      e.needWant = e.needWant === 'want' ? 'need' : 'want';
+      await dbPut('emis', e);
+      showToast(`EMI tagged as ${e.needWant === 'want' ? 'Want (Shauk)' : 'Need (Zaroori)'}`);
+      renderApp();
+    };
 
     window.markEmiPaid = async function(id) {
       const e = state.emis.find(x => x.id === id);
@@ -2651,7 +2730,8 @@
         e.nextPaymentDate = `${targetYear}-${String(targetMonth).padStart(2,'0')}-${String(Math.min(nd, maxDay)).padStart(2,'0')}`;
       }
       await dbPut('emis', e);
-      const tx = { id: uid(), title: `EMI: ${e.name} (#${e.paidInstallments})`, amount: e.monthlyInstallment, type: 'emi', category: 'Other', date: todayISO(), paymentMethod: 'Bank', notes: '', isUnnecessary: false, createdAt: Date.now() };
+      const nw = e.needWant || 'need';
+      const tx = { id: uid(), title: `EMI: ${e.name} (#${e.paidInstallments})`, amount: e.monthlyInstallment, type: 'emi', category: 'Other', date: todayISO(), paymentMethod: 'Bank', notes: '', isUnnecessary: nw === 'want', needWant: nw, createdAt: Date.now() };
       state.transactions.push(tx);
       await dbPut('transactions', tx);
       showToast(`Marked installment #${e.paidInstallments} paid`);
@@ -3576,7 +3656,7 @@
       });
       const sel = document.getElementById('tx-category');
       sel.innerHTML = getCategoriesForType(type).map(c => `<option value="${escapeHTML(c)}">${escapeHTML(c)}</option>`).join('');
-      document.getElementById('tx-unnecessary-wrap').classList.toggle('hidden', type !== 'expense');
+      document.getElementById('tx-unnecessary-wrap').classList.toggle('hidden', type !== 'expense' && type !== 'emi');
       document.getElementById('tx-advance-hint').classList.toggle('hidden', type !== 'advance');
       toggleAccountVisibility();
       const titleEl = document.getElementById('tx-title');
@@ -3919,8 +3999,9 @@
         const paymentMethod = document.getElementById('tx-method').value;
         const accWrapHidden = document.getElementById('tx-account-wrap').classList.contains('hidden');
         const onlineAccount = accWrapHidden ? null : document.getElementById('tx-online-account').value;
-        const isUnnecessary = modalTxType === 'expense' && document.getElementById('tx-unnecessary').checked;
-        const needWant = modalTxType === 'expense' ? (isUnnecessary ? 'want' : 'need') : null;
+        const hasNeedWant = modalTxType === 'expense' || modalTxType === 'emi';
+        const isUnnecessary = hasNeedWant && document.getElementById('tx-unnecessary').checked;
+        const needWant = hasNeedWant ? (isUnnecessary ? 'want' : 'need') : null;
         const notes = document.getElementById('tx-notes').value.trim();
         const errEl = document.getElementById('tx-form-error');
 
