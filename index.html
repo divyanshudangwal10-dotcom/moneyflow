@@ -1346,10 +1346,20 @@
             const isAvailMode = ruleMode === 'available';
             const activeBase = isAvailMode ? availBal : customBase;
 
+            const needTarget = isAvailMode
+              ? Math.round(availBal * (rule.need / 100))
+              : (rule.needAmt !== undefined && rule.needAmt !== null ? Math.round(Number(rule.needAmt)) : Math.round(customBase * (rule.need / 100)));
+            const investTarget = isAvailMode
+              ? Math.round(availBal * (rule.invest / 100))
+              : (rule.investAmt !== undefined && rule.investAmt !== null ? Math.round(Number(rule.investAmt)) : Math.round(customBase * (rule.invest / 100)));
+            const wantTarget = isAvailMode
+              ? Math.round(availBal * (rule.want / 100))
+              : (rule.wantAmt !== undefined && rule.wantAmt !== null ? Math.round(Number(rule.wantAmt)) : Math.round(customBase * (rule.want / 100)));
+
             const items = [
-              { label: 'Need (Zaroori)', pct: rule.need, actual: Math.round(curr.needTotal || 0), target: Math.round(activeBase * (rule.need / 100)), bar: 'bg-emerald-500', text: 'text-emerald-600 dark:text-emerald-400', overIsBad: true, preset: "{type:'expense',scope:'month',needWant:'need'}" },
-              { label: 'Saving / Invest', pct: rule.invest, actual: Math.round(savInvActual), target: Math.round(activeBase * (rule.invest / 100)), bar: 'bg-blue-500', text: 'text-blue-500', overIsBad: false, preset: "{type:'savings',scope:'month'}" },
-              { label: 'Want (Shauk)', pct: rule.want, actual: Math.round(curr.wantTotal || 0), target: Math.round(activeBase * (rule.want / 100)), bar: 'bg-amber-500', text: 'text-amber-500', overIsBad: true, preset: "{type:'expense',scope:'month',needWant:'want'}" }
+              { key: 'need', label: 'Need (Zaroori)', pct: rule.need, actual: Math.round(curr.needTotal || 0), target: needTarget, bar: 'bg-emerald-500', text: 'text-emerald-600 dark:text-emerald-400', overIsBad: true, preset: "{type:'expense',scope:'month',needWant:'need'}" },
+              { key: 'invest', label: 'Saving / Invest', pct: rule.invest, actual: Math.round(savInvActual), target: investTarget, bar: 'bg-blue-500', text: 'text-blue-500', overIsBad: false, preset: "{type:'savings',scope:'month'}" },
+              { key: 'want', label: 'Want (Shauk)', pct: rule.want, actual: Math.round(curr.wantTotal || 0), target: wantTarget, bar: 'bg-amber-500', text: 'text-amber-500', overIsBad: true, preset: "{type:'expense',scope:'month',needWant:'want'}" }
             ];
             const overItems = isAvailMode ? [] : items.filter(it => it.overIsBad && it.target > 0 && it.actual > it.target);
             return `
@@ -1431,6 +1441,7 @@
                           <div class="flex items-center gap-1.5">
                             <span class="text-xs font-semibold ${it.text}">${it.label}</span>
                             <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[var(--bg-card)] text-[var(--text-secondary)]">${it.pct}%</span>
+                            <span role="button" tabindex="0" onclick="event.stopPropagation();openRuleModal('${it.key}')" class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[var(--bg-card)] hover:bg-emerald-500/15 text-[var(--text-secondary)] hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors">Edit ₹</span>
                           </div>
                           ${statusBadge}
                         </div>
@@ -3882,43 +3893,53 @@
       renderApp();
     };
 
-    window.openRuleModal = function() {
+    window.openRuleModal = function(focusKey) {
       const rule = state.settings.rule503020 || { need: 50, invest: 30, want: 20, baseBudget: 3000, mode: 'available' };
-      const curBase = (rule.baseBudget !== undefined && rule.baseBudget !== null) ? rule.baseBudget : 3000;
-      const curMode = rule.mode || 'available';
+      const curBase = (rule.baseBudget !== undefined && rule.baseBudget !== null) ? Number(rule.baseBudget) : 3000;
+      const curNeedAmt = (rule.needAmt !== undefined && rule.needAmt !== null) ? Math.round(Number(rule.needAmt)) : Math.round(curBase * (rule.need / 100));
+      const curInvestAmt = (rule.investAmt !== undefined && rule.investAmt !== null) ? Math.round(Number(rule.investAmt)) : Math.round(curBase * (rule.invest / 100));
+      const curWantAmt = (rule.wantAmt !== undefined && rule.wantAmt !== null) ? Math.round(Number(rule.wantAmt)) : Math.round(curBase * (rule.want / 100));
+      const initTotal = curNeedAmt + curInvestAmt + curWantAmt;
+
       openConfirmDialog({
         title: 'Customize Money Rule',
-        message: 'Rule Budget (₹) aur Need / Saving-Investing / Want ka % apne hisaab se set karein:',
+        message: 'Need, Saving/Invest ya Want ka ₹ budget ya % badlein — dono automatic sync ho jayenge:',
         confirmText: 'Save Rule',
         confirmClass: 'bg-emerald-600 text-white',
         extraHTML: `
           <div class="space-y-3">
             <div>
-              <label class="block text-[11px] text-[var(--text-secondary)] mb-1">Monthly Rule Budget (₹)</label>
-              <input id="r-budget" type="number" min="0" step="100" value="${curBase}" class="w-full px-3 py-2 rounded-xl bg-[var(--bg-subtle)] text-sm font-semibold tabular-nums" />
+              <label class="block text-[11px] text-[var(--text-secondary)] mb-1">Total Rule Budget (₹)</label>
+              <input id="r-budget" type="number" min="0" step="50" value="${initTotal}" class="w-full px-3 py-2 rounded-xl bg-[var(--bg-subtle)] text-sm font-semibold tabular-nums" />
             </div>
-            <div class="grid grid-cols-3 gap-2">
-              <div>
-                <label class="block text-[11px] text-[var(--text-secondary)] mb-1">Need %</label>
-                <input id="r-need" type="number" min="0" max="100" value="${rule.need}" class="w-full px-2.5 py-2 rounded-xl bg-[var(--bg-subtle)] text-sm font-semibold tabular-nums" />
+            <div class="space-y-2">
+              <div class="grid grid-cols-12 gap-2 items-center">
+                <span class="col-span-4 text-xs font-semibold text-emerald-600 dark:text-emerald-400">Need (₹ / %)</span>
+                <input id="r-need-amt" type="number" min="0" value="${curNeedAmt}" class="col-span-5 px-2.5 py-2 rounded-xl bg-[var(--bg-subtle)] text-sm font-semibold tabular-nums" placeholder="₹" />
+                <input id="r-need" type="number" min="0" max="100" value="${rule.need}" class="col-span-3 px-2 py-2 rounded-xl bg-[var(--bg-subtle)] text-sm font-semibold tabular-nums text-center" placeholder="%" />
               </div>
-              <div>
-                <label class="block text-[11px] text-[var(--text-secondary)] mb-1">Save/Invest %</label>
-                <input id="r-invest" type="number" min="0" max="100" value="${rule.invest}" class="w-full px-2.5 py-2 rounded-xl bg-[var(--bg-subtle)] text-sm font-semibold tabular-nums" />
+              <div class="grid grid-cols-12 gap-2 items-center">
+                <span class="col-span-4 text-xs font-semibold text-blue-500">Save/Inv (₹ / %)</span>
+                <input id="r-invest-amt" type="number" min="0" value="${curInvestAmt}" class="col-span-5 px-2.5 py-2 rounded-xl bg-[var(--bg-subtle)] text-sm font-semibold tabular-nums" placeholder="₹" />
+                <input id="r-invest" type="number" min="0" max="100" value="${rule.invest}" class="col-span-3 px-2 py-2 rounded-xl bg-[var(--bg-subtle)] text-sm font-semibold tabular-nums text-center" placeholder="%" />
               </div>
-              <div>
-                <label class="block text-[11px] text-[var(--text-secondary)] mb-1">Want %</label>
-                <input id="r-want" type="number" min="0" max="100" value="${rule.want}" class="w-full px-2.5 py-2 rounded-xl bg-[var(--bg-subtle)] text-sm font-semibold tabular-nums" />
+              <div class="grid grid-cols-12 gap-2 items-center">
+                <span class="col-span-4 text-xs font-semibold text-amber-500">Want (₹ / %)</span>
+                <input id="r-want-amt" type="number" min="0" value="${curWantAmt}" class="col-span-5 px-2.5 py-2 rounded-xl bg-[var(--bg-subtle)] text-sm font-semibold tabular-nums" placeholder="₹" />
+                <input id="r-want" type="number" min="0" max="100" value="${rule.want}" class="col-span-3 px-2 py-2 rounded-xl bg-[var(--bg-subtle)] text-sm font-semibold tabular-nums text-center" placeholder="%" />
               </div>
             </div>
-            <div class="flex items-center justify-between text-xs">
-              <span id="r-sum-msg" class="text-emerald-600 dark:text-emerald-400 font-medium">Total: ${rule.need + rule.invest + rule.want}%</span>
-              <button type="button" onclick="document.getElementById('r-budget').value=3000;document.getElementById('r-need').value=50;document.getElementById('r-invest').value=30;document.getElementById('r-want').value=20;document.getElementById('r-sum-msg').textContent='Total: 100%'" class="text-[11px] text-[var(--text-secondary)] hover:underline">Reset ₹3,000 (50/30/20)</button>
+            <div class="flex items-center justify-between text-xs pt-1">
+              <span id="r-sum-msg" class="text-emerald-600 dark:text-emerald-400 font-medium">Total: ${rule.need + rule.invest + rule.want}% (₹${initTotal.toLocaleString('en-IN')})</span>
+              <button type="button" id="r-reset-btn" class="text-[11px] text-[var(--text-secondary)] hover:underline">Reset ₹3,000 (50/30/20)</button>
             </div>
           </div>
         `,
         onConfirm: async () => {
-          const baseBudget = Number(document.getElementById('r-budget').value) || 0;
+          const needAmt = Math.max(0, Math.round(Number(document.getElementById('r-need-amt').value) || 0));
+          const investAmt = Math.max(0, Math.round(Number(document.getElementById('r-invest-amt').value) || 0));
+          const wantAmt = Math.max(0, Math.round(Number(document.getElementById('r-want-amt').value) || 0));
+          const baseBudget = needAmt + investAmt + wantAmt;
           const n = Number(document.getElementById('r-need').value) || 0;
           const inv = Number(document.getElementById('r-invest').value) || 0;
           const w = Number(document.getElementById('r-want').value) || 0;
@@ -3926,20 +3947,74 @@
             showToast(`Total ${n + inv + w}% hai — 100% hona chahiye!`, 'error');
             return false;
           }
-          await saveSetting('rule503020', { need: n, invest: inv, want: w, baseBudget, mode: curMode });
+          const nextMode = focusKey ? 'budget' : (rule.mode || 'available');
+          await saveSetting('rule503020', { need: n, invest: inv, want: w, baseBudget, needAmt, investAmt, wantAmt, mode: nextMode });
           showToast('Money rule updated');
           renderApp();
         }
       });
-      ['r-need', 'r-invest', 'r-want'].forEach(id => {
-        const el = document.getElementById(id);
-        if (el) el.addEventListener('input', () => {
-          const sum = (Number(document.getElementById('r-need').value)||0) + (Number(document.getElementById('r-invest').value)||0) + (Number(document.getElementById('r-want').value)||0);
-          const msg = document.getElementById('r-sum-msg');
-          msg.textContent = `Total: ${sum}%`;
-          msg.className = sum === 100 ? 'text-emerald-600 dark:text-emerald-400 font-medium' : 'text-red-500 font-medium';
-        });
-      });
+
+      const elBudget = document.getElementById('r-budget');
+      const elNA = document.getElementById('r-need-amt');
+      const elIA = document.getElementById('r-invest-amt');
+      const elWA = document.getElementById('r-want-amt');
+      const elN = document.getElementById('r-need');
+      const elI = document.getElementById('r-invest');
+      const elW = document.getElementById('r-want');
+      const msg = document.getElementById('r-sum-msg');
+
+      const updateSumMsg = () => {
+        const sum = (Number(elN.value)||0) + (Number(elI.value)||0) + (Number(elW.value)||0);
+        const totAmt = (Number(elNA.value)||0) + (Number(elIA.value)||0) + (Number(elWA.value)||0);
+        msg.textContent = `Total: ${sum}% (₹${totAmt.toLocaleString('en-IN')})`;
+        msg.className = sum === 100 ? 'text-emerald-600 dark:text-emerald-400 font-medium' : 'text-red-500 font-medium';
+      };
+
+      const syncFromAmounts = () => {
+        const na = Math.max(0, Number(elNA.value) || 0);
+        const ia = Math.max(0, Number(elIA.value) || 0);
+        const wa = Math.max(0, Number(elWA.value) || 0);
+        const tot = na + ia + wa;
+        elBudget.value = Math.round(tot);
+        if (tot > 0) {
+          let np = Math.round((na / tot) * 100);
+          let ip = Math.round((ia / tot) * 100);
+          let wp = 100 - np - ip;
+          if (wp < 0) {
+            if (np >= ip) np += wp; else ip += wp;
+            wp = 0;
+          }
+          elN.value = np;
+          elI.value = ip;
+          elW.value = wp;
+        }
+        updateSumMsg();
+      };
+
+      const syncFromPctsOrBudget = () => {
+        const tot = Math.max(0, Number(elBudget.value) || 0);
+        const np = Number(elN.value) || 0;
+        const ip = Number(elI.value) || 0;
+        const wp = Number(elW.value) || 0;
+        elNA.value = Math.round(tot * (np / 100));
+        elIA.value = Math.round(tot * (ip / 100));
+        elWA.value = Math.round(tot * (wp / 100));
+        updateSumMsg();
+      };
+
+      [elNA, elIA, elWA].forEach(el => el && el.addEventListener('input', syncFromAmounts));
+      [elBudget, elN, elI, elW].forEach(el => el && el.addEventListener('input', syncFromPctsOrBudget));
+      const resetBtn = document.getElementById('r-reset-btn');
+      if (resetBtn) {
+        resetBtn.onclick = () => {
+          elBudget.value = 3000; elN.value = 50; elI.value = 30; elW.value = 20;
+          syncFromPctsOrBudget();
+        };
+      }
+      if (focusKey) {
+        const targetEl = focusKey === 'need' ? elNA : focusKey === 'invest' ? elIA : elWA;
+        if (targetEl) { setTimeout(() => { targetEl.focus(); targetEl.select(); }, 50); }
+      }
     };
 
     window.toggleTheme = async function() {
