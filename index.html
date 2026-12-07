@@ -647,7 +647,7 @@
       const txs = state.transactions.filter(t => t.date && t.date.startsWith(ym));
       let income = 0, interestIncome = 0, expense = 0, investment = 0, emi = 0, savings = 0, generalRefundTotal = 0;
       let needTotal = 0, wantTotal = 0;
-      let cashIn = 0, cashOut = 0, coinsIn = 0, coinsOut = 0, onlineIn = 0, onlineOut = 0;
+      let cashIn = 0, cashOut = 0, coinsIn = 0, coinsOut = 0, onlineIn = 0, onlineOut = 0, onlineIncomeIn = 0, onlineOtherIn = 0;
       const expenseByCat = {};
       const needByCat = {};
       const wantByCat = {};
@@ -657,19 +657,19 @@
         const isCash = t.paymentMethod === 'Cash';
         const isCoins = t.paymentMethod === 'Coins';
         if (t.type === 'transfer') {
-          if (t.category === 'Cash to Online') { cashOut += amt; onlineIn += amt; }
+          if (t.category === 'Cash to Online') { cashOut += amt; onlineIn += amt; onlineOtherIn += amt; }
           else if (t.category === 'Online to Cash') { onlineOut += amt; cashIn += amt; }
           else if (t.category === 'Cash to Coins') { cashOut += amt; coinsIn += amt; }
           else if (t.category === 'Coins to Cash') { coinsOut += amt; cashIn += amt; }
           else if (t.category === 'Online to Coins') { onlineOut += amt; coinsIn += amt; }
-          else if (t.category === 'Coins to Online') { coinsOut += amt; onlineIn += amt; }
-          else if (t.category === 'SBI to Slice' || t.category === 'Slice to SBI') { /* internal online transfer */ }
+          else if (t.category === 'Coins to Online') { coinsOut += amt; onlineIn += amt; onlineOtherIn += amt; }
+          else if (t.category === 'SBI to Slice' || t.category === 'Slice to SBI' || /^(sbi\s*to\s*slice|slice\s*to\s*sbi)$/i.test((t.title||'').trim())) { /* internal online transfer */ }
           else { onlineOut += amt; cashIn += amt; }
         } else if (t.type === 'savings_withdraw') {
-          if (isCash) cashIn += amt; else if (isCoins) coinsIn += amt; else onlineIn += amt;
+          if (isCash) cashIn += amt; else if (isCoins) coinsIn += amt; else { onlineIn += amt; onlineOtherIn += amt; }
           savings -= amt;
         } else if (t.type === 'refund' || t.type === 'refund_in') {
-          if (isCash) cashIn += amt; else if (isCoins) coinsIn += amt; else onlineIn += amt;
+          if (isCash) cashIn += amt; else if (isCoins) coinsIn += amt; else { onlineIn += amt; onlineOtherIn += amt; }
           if (t.category === 'General Refund' || t.category === 'Other Refund') {
             generalRefundTotal += amt;
           } else {
@@ -681,7 +681,7 @@
         } else if (t.type === 'income') {
           income += amt;
           if (t.category === 'Bank Interest') interestIncome += amt;
-          if (isCash) cashIn += amt; else if (isCoins) coinsIn += amt; else onlineIn += amt;
+          if (isCash) cashIn += amt; else if (isCoins) coinsIn += amt; else { onlineIn += amt; onlineIncomeIn += amt; }
         } else {
           if (isCash) cashOut += amt; else if (isCoins) coinsOut += amt; else onlineOut += amt;
           if (t.type === 'expense') {
@@ -738,7 +738,7 @@
         else cumOut += amt;
       });
       const availableBalance = cumIn - cumOut;
-      return { txs, income, interestIncome, expense, needTotal, wantTotal, investment, emi, savings: Math.max(0, savings), monthlyNet, availableBalance, expenseByCat, cashIn, cashOut, cashNet: cashIn - cashOut, coinsIn, coinsOut, coinsNet: coinsIn - coinsOut, onlineIn, onlineOut, onlineNet: onlineIn - onlineOut };
+      return { txs, income, interestIncome, expense, needTotal, wantTotal, investment, emi, savings: Math.max(0, savings), monthlyNet, availableBalance, expenseByCat, cashIn, cashOut, cashNet: cashIn - cashOut, coinsIn, coinsOut, coinsNet: coinsIn - coinsOut, onlineIn, onlineIncomeIn, onlineOtherIn, onlineOut, onlineNet: onlineIn - onlineOut };
     }
 
     function getAllTimeCashOnline() {
@@ -1257,7 +1257,7 @@
       const showOnboarding = !state.settings.onboardingDismissed && state.transactions.length === 0 && state.investments.length === 0 && state.emis.length === 0;
 
       const kpis = [
-        { label: 'Monthly Income', preset: "{type:'income',scope:'month'}", val: curr.income, prev: prev.income, sub: [prev.availableBalance > 0 ? `Prev mo left: ${formatINR(prev.availableBalance)}` : '', curr.interestIncome > 0 ? `Int: ${formatINR(curr.interestIncome)}` : ''].filter(Boolean).join(' · '), color: 'text-emerald-600 dark:text-emerald-400', bg: 'bg-emerald-500/10', icon: 'arrow-down-left', barColor: 'bg-emerald-500' },
+        { label: 'Monthly Income', preset: "{type:'income',scope:'month'}", val: curr.income, prev: prev.income, sub: curr.interestIncome > 0 ? `Int: ${formatINR(curr.interestIncome)}` : '', extraLine: prev.availableBalance > 0 ? `Prev mo left: ${formatINR(prev.availableBalance)}` : '', color: 'text-emerald-600 dark:text-emerald-400', bg: 'bg-emerald-500/10', icon: 'arrow-down-left', barColor: 'bg-emerald-500' },
         { label: 'Total Expenses', preset: "{type:'expense',scope:'month'}", val: curr.expense, prev: prev.expense, color: 'text-red-500', bg: 'bg-red-500/10', icon: 'arrow-up-right', barColor: 'bg-red-500' },
         { label: 'Total Investments', preset: `{type:'investment',scope:'${curr.investment > 0 ? 'month' : 'all'}'}`, val: curr.investment > 0 ? curr.investment : totalInvestedAllTime, prev: prev.investment, sub: curr.investment > 0 ? 'This month' : 'All-time', color: 'text-blue-500', bg: 'bg-blue-500/10', icon: 'trending-up', barColor: 'bg-blue-500' },
         { label: 'Total Savings', onClick: 'openSavingsCategoryPanel()', preset: `{type:'savings',scope:'${curr.savings > 0 ? 'month' : 'all'}'}`, val: curr.savings > 0 ? curr.savings : totalSavedAllTime, prev: prev.savings, sub: curr.savings > 0 ? 'This month' : 'Goals + logs', color: 'text-emerald-600 dark:text-emerald-400', bg: 'bg-emerald-500/10', icon: 'piggy-bank', barColor: 'bg-emerald-500' },
@@ -1483,6 +1483,7 @@
                   </div>
                   <div class="min-w-0 w-full">
                     <div class="text-lg sm:text-[26px] leading-tight font-bold tracking-[-0.025em] tabular-nums value-updated truncate ${k.color}">${formatINR(k.val)}</div>
+                    ${k.extraLine ? `<div class="text-[10.5px] font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums mt-0.5">${k.extraLine}</div>` : ''}
                     <div class="flex items-center justify-between gap-1.5 mt-2">
                       <span class="inline-flex items-center px-1.5 sm:px-2 py-0.5 rounded-md bg-[var(--bg-subtle)] text-[10px] sm:text-[11px] font-medium text-[var(--text-secondary)] truncate">${k.sub ? k.sub + ' · ' : ''}${delta.text}</span>
                       <div class="hidden sm:block w-14 h-1.5 rounded-full bg-[var(--bg-subtle)] overflow-hidden shrink-0">
@@ -1615,8 +1616,9 @@
                     <span class="px-2 py-0.5 rounded-md bg-blue-500/10 text-blue-500 text-[10px] font-semibold">UPI / Bank</span>
                   </div>
                   <div class="text-2xl font-bold tracking-tight tabular-nums ${allCashOnline.onlineNet >= 0 ? 'text-[var(--text-primary)]' : 'text-red-500'}">${formatINR(allCashOnline.onlineNet)}</div>
-                  <p class="text-[11px] text-[var(--text-secondary)] tabular-nums truncate">
-                    This mo: <span class="text-emerald-600 dark:text-emerald-400">+${formatINR(curr.onlineIn)}</span> · <span class="text-red-500">-${formatINR(curr.onlineOut)}</span>
+                  <p class="text-[11px] text-[var(--text-secondary)] tabular-nums">
+                    This mo: <span class="text-emerald-600 dark:text-emerald-400">+${formatINR(curr.onlineIncomeIn)}</span> · <span class="text-red-500">-${formatINR(curr.onlineOut)}</span>
+                    ${curr.onlineOtherIn > 0 ? `<span class="block text-[10px] text-[var(--text-secondary)]">Refund/Trf in: +${formatINR(curr.onlineOtherIn)}</span>` : ''}
                   </p>
                 </div>
                 <div class="flex items-center gap-1.5 shrink-0">
