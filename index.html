@@ -1257,7 +1257,7 @@
       const showOnboarding = !state.settings.onboardingDismissed && state.transactions.length === 0 && state.investments.length === 0 && state.emis.length === 0;
 
       const kpis = [
-        { label: 'Monthly Income', preset: "{type:'income',scope:'month'}", val: curr.income, prev: prev.income, sub: curr.interestIncome > 0 ? `Interest: ${formatINR(curr.interestIncome)}` : '', color: 'text-emerald-600 dark:text-emerald-400', bg: 'bg-emerald-500/10', icon: 'arrow-down-left', barColor: 'bg-emerald-500' },
+        { label: 'Monthly Income', preset: "{type:'income',scope:'month'}", val: curr.income, prev: prev.income, sub: [prev.availableBalance > 0 ? `Prev mo left: ${formatINR(prev.availableBalance)}` : '', curr.interestIncome > 0 ? `Int: ${formatINR(curr.interestIncome)}` : ''].filter(Boolean).join(' · '), color: 'text-emerald-600 dark:text-emerald-400', bg: 'bg-emerald-500/10', icon: 'arrow-down-left', barColor: 'bg-emerald-500' },
         { label: 'Total Expenses', preset: "{type:'expense',scope:'month'}", val: curr.expense, prev: prev.expense, color: 'text-red-500', bg: 'bg-red-500/10', icon: 'arrow-up-right', barColor: 'bg-red-500' },
         { label: 'Total Investments', preset: `{type:'investment',scope:'${curr.investment > 0 ? 'month' : 'all'}'}`, val: curr.investment > 0 ? curr.investment : totalInvestedAllTime, prev: prev.investment, sub: curr.investment > 0 ? 'This month' : 'All-time', color: 'text-blue-500', bg: 'bg-blue-500/10', icon: 'trending-up', barColor: 'bg-blue-500' },
         { label: 'Total Savings', onClick: 'openSavingsCategoryPanel()', preset: `{type:'savings',scope:'${curr.savings > 0 ? 'month' : 'all'}'}`, val: curr.savings > 0 ? curr.savings : totalSavedAllTime, prev: prev.savings, sub: curr.savings > 0 ? 'This month' : 'Goals + logs', color: 'text-emerald-600 dark:text-emerald-400', bg: 'bg-emerald-500/10', icon: 'piggy-bank', barColor: 'bg-emerald-500' },
@@ -2317,6 +2317,7 @@
             <div class="mf-card p-4 sm:p-5">
               <span class="text-xs text-[var(--text-secondary)]">Monthly Income (${getMonthLabel(ym)})</span>
               <div class="text-xl sm:text-2xl font-bold text-emerald-600 dark:text-emerald-400 tabular-nums mt-1">${formatINR(mTotal)}</div>
+              ${(() => { const pBal = getMonthSummary(getPrevMonth(ym)).availableBalance; return pBal > 0 ? `<div class="text-[10px] text-[var(--text-secondary)] tabular-nums mt-1">Prev mo left: ${formatINR(pBal)}</div>` : ''; })()}
             </div>
             <div class="mf-card p-4 sm:p-5">
               <span class="text-xs text-[var(--text-secondary)]">Interest Income (${getMonthLabel(ym)})</span>
