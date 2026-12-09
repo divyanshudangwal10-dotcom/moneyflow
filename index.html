@@ -1341,103 +1341,89 @@
             `;
           })()}
 
-          <!-- Customizable Money Rule (Available Balance mode vs Full Budget mode) -->
+          <!-- Customizable Money Rule (This Month Income 50/30/20 vs Custom Full Budget) -->
           ${(() => {
             const rule = state.settings.rule503020 || { need: 50, invest: 30, want: 20, baseBudget: 3000, mode: 'available' };
             const ruleMode = rule.mode || 'available';
             const customBase = (rule.baseBudget !== undefined && rule.baseBudget !== null) ? Number(rule.baseBudget) : 3000;
             const availBal = Math.max(0, Math.round(curr.availableBalance || 0));
+            const monthReceived = Math.max(0, Math.round(curr.income || 0));
             const savInvActual = (curr.savings || 0) + (curr.investment || 0);
             const isAvailMode = ruleMode === 'available';
-            const activeBase = isAvailMode ? availBal : customBase;
+
+            const needPctDisp = isAvailMode ? 50 : rule.need;
+            const investPctDisp = isAvailMode ? 30 : rule.invest;
+            const wantPctDisp = isAvailMode ? 20 : rule.want;
 
             const needTarget = isAvailMode
-              ? Math.round(availBal * (rule.need / 100))
+              ? Math.round(monthReceived * 0.50)
               : (rule.needAmt !== undefined && rule.needAmt !== null ? Math.round(Number(rule.needAmt)) : Math.round(customBase * (rule.need / 100)));
             const investTarget = isAvailMode
-              ? Math.round(availBal * (rule.invest / 100))
+              ? Math.round(monthReceived * 0.30)
               : (rule.investAmt !== undefined && rule.investAmt !== null ? Math.round(Number(rule.investAmt)) : Math.round(customBase * (rule.invest / 100)));
             const wantTarget = isAvailMode
-              ? Math.round(availBal * (rule.want / 100))
+              ? Math.round(monthReceived * 0.20)
               : (rule.wantAmt !== undefined && rule.wantAmt !== null ? Math.round(Number(rule.wantAmt)) : Math.round(customBase * (rule.want / 100)));
 
             const items = [
-              { key: 'need', label: 'Need (Zaroori)', pct: rule.need, actual: Math.round(curr.needTotal || 0), target: needTarget, bar: 'bg-emerald-500', text: 'text-emerald-600 dark:text-emerald-400', overIsBad: true, preset: "{type:'expense',scope:'month',needWant:'need'}" },
-              { key: 'invest', label: 'Saving / Invest', pct: rule.invest, actual: Math.round(savInvActual), target: investTarget, bar: 'bg-blue-500', text: 'text-blue-500', overIsBad: false, onClick: 'openSavingsCategoryPanel()', preset: "{type:'savings',scope:'month'}" },
-              { key: 'want', label: 'Want (Shauk)', pct: rule.want, actual: Math.round(curr.wantTotal || 0), target: wantTarget, bar: 'bg-amber-500', text: 'text-amber-500', overIsBad: true, preset: "{type:'expense',scope:'month',needWant:'want'}" }
+              { key: 'need', label: 'Need (Zaroori)', pct: needPctDisp, actual: Math.round(curr.needTotal || 0), target: needTarget, bar: 'bg-emerald-500', text: 'text-emerald-600 dark:text-emerald-400', overIsBad: true, preset: "{type:'expense',scope:'month',needWant:'need'}" },
+              { key: 'invest', label: 'Saving / Invest', pct: investPctDisp, actual: Math.round(savInvActual), target: investTarget, bar: 'bg-blue-500', text: 'text-blue-500', overIsBad: false, onClick: 'openSavingsCategoryPanel()', preset: "{type:'savings',scope:'month'}" },
+              { key: 'want', label: 'Want (Shauk)', pct: wantPctDisp, actual: Math.round(curr.wantTotal || 0), target: wantTarget, bar: 'bg-amber-500', text: 'text-amber-500', overIsBad: true, preset: "{type:'expense',scope:'month',needWant:'want'}" }
             ];
-            const overItems = isAvailMode ? [] : items.filter(it => it.overIsBad && it.target > 0 && it.actual > it.target);
+            const overItems = items.filter(it => it.overIsBad && it.target > 0 && it.actual > it.target);
             return `
               <div class="mf-card p-4 sm:p-5 space-y-3">
                 <div class="flex items-start justify-between gap-2">
                   <div>
                     <h2 class="text-xs sm:text-sm font-semibold flex items-center gap-1.5">
                       <i data-lucide="sliders-horizontal" class="w-4 h-4 text-emerald-500"></i>
-                      Money Rule (${rule.need}% Need · ${rule.invest}% Save/Invest · ${rule.want}% Want)
+                      Money Rule (${needPctDisp}% Need · ${investPctDisp}% Save/Invest · ${wantPctDisp}% Want)
                     </h2>
                     <p class="text-[11px] text-[var(--text-secondary)] mt-0.5">
                       ${isAvailMode
-                        ? `Based on Available Balance: <strong class="text-emerald-600 dark:text-emerald-400 tabular-nums">${formatINR(availBal)}</strong>`
-                        : `Full Budget (Ek Sath): <strong class="text-[var(--text-primary)] tabular-nums">${formatINR(customBase)}</strong> · Available: <strong class="tabular-nums">${formatINR(availBal)}</strong>`
+                        ? `This Month Received: <strong class="text-emerald-600 dark:text-emerald-400 tabular-nums">${formatINR(monthReceived)}</strong> · Available: <strong class="tabular-nums">${formatINR(availBal)}</strong>`
+                        : `Full Budget (Custom): <strong class="text-[var(--text-primary)] tabular-nums">${formatINR(customBase)}</strong> · Available: <strong class="tabular-nums">${formatINR(availBal)}</strong>`
                       }
                     </p>
                   </div>
-                  <button type="button" onclick="openRuleModal()" class="px-3 py-1.5 rounded-xl bg-[var(--bg-subtle)] hover:opacity-80 text-[11px] font-semibold shrink-0">Edit Rule</button>
+                  ${!isAvailMode ? `<button type="button" onclick="openRuleModal()" class="px-3 py-1.5 rounded-xl bg-[var(--bg-subtle)] hover:opacity-80 text-[11px] font-semibold shrink-0">Edit Rule</button>` : `<span class="px-2.5 py-1 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-[10px] font-semibold shrink-0">50/30/20 Auto</span>`}
                 </div>
 
                 <div class="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[var(--bg-subtle)]">
-                  <button type="button" onclick="setMoneyRuleMode('available')" class="py-1.5 px-2 rounded-lg text-[11px] font-semibold transition-all ${isAvailMode ? 'bg-[var(--bg-card)] text-emerald-600 dark:text-emerald-400 shadow-sm' : 'text-[var(--text-secondary)]'}">Available Balance (${formatINR(availBal)})</button>
+                  <button type="button" onclick="setMoneyRuleMode('available')" class="py-1.5 px-2 rounded-lg text-[11px] font-semibold transition-all ${isAvailMode ? 'bg-[var(--bg-card)] text-emerald-600 dark:text-emerald-400 shadow-sm' : 'text-[var(--text-secondary)]'}">This Month (${formatINR(monthReceived)})</button>
                   <button type="button" onclick="setMoneyRuleMode('budget')" class="py-1.5 px-2 rounded-lg text-[11px] font-semibold transition-all ${!isAvailMode ? 'bg-[var(--bg-card)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-secondary)]'}">Full Budget (${formatINR(customBase)})</button>
                 </div>
 
                 <div class="space-y-2.5">
                   ${items.map(it => {
-                    let usedPct = 0;
-                    let isOver = false;
-                    let barWidth = 0;
-                    let barColor = it.bar;
+                    const usedPct = it.target > 0 ? Math.round((it.actual / it.target) * 100) : 0;
+                    const diff = it.target - it.actual;
+                    const isOver = it.overIsBad && it.target > 0 && diff < 0;
+                    const barWidth = it.target > 0 ? Math.min(100, usedPct) : 0;
+                    const barColor = isOver ? 'bg-red-500' : it.bar;
                     let statusBadge = '';
                     let detailLine = '';
 
-                    if (isAvailMode) {
-                      barWidth = availBal > 0 ? Math.min(100, it.pct) : 0;
-                      if (availBal <= 0) {
-                        statusBadge = '<span class="px-2 py-0.5 rounded-lg bg-[var(--bg-card)] text-[10px] font-semibold text-[var(--text-secondary)]">₹0 available</span>';
-                        detailLine = `No available balance right now · This month: <strong class="text-[var(--text-primary)]">${formatINR(it.actual)}</strong>`;
-                      } else if (it.overIsBad) {
-                        statusBadge = `<span class="px-2 py-0.5 rounded-lg bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[10.5px] font-bold tabular-nums">${formatINR(it.target)} available</span>`;
-                        detailLine = `<strong class="text-[var(--text-primary)]">${formatINR(it.target)}</strong> (${it.pct}% of ${formatINR(availBal)} available) · This month spent: <strong class="text-[var(--text-primary)]">${formatINR(it.actual)}</strong>`;
+                    if (it.target <= 0) {
+                      statusBadge = `<span class="px-2 py-0.5 rounded-lg bg-[var(--bg-card)] text-[10px] font-semibold text-[var(--text-secondary)]">${isAvailMode ? 'No income this mo' : 'No budget set'}</span>`;
+                      detailLine = `Used this month: <strong class="text-[var(--text-primary)]">${formatINR(it.actual)}</strong>`;
+                    } else if (it.overIsBad) {
+                      if (diff >= 0) {
+                        statusBadge = `<span class="px-2 py-0.5 rounded-lg bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[10.5px] font-bold tabular-nums">${formatINR(diff)} left</span>`;
+                        detailLine = `<strong class="text-[var(--text-primary)]">${formatINR(it.actual)}</strong> used of <strong class="text-[var(--text-primary)]">${formatINR(it.target)}</strong> (${usedPct}%) · <strong class="text-emerald-600 dark:text-emerald-400">${formatINR(diff)} left</strong>`;
                       } else {
-                        statusBadge = `<span class="px-2 py-0.5 rounded-lg bg-blue-500/15 text-blue-500 text-[10.5px] font-bold tabular-nums">${formatINR(it.target)} to save/invest</span>`;
-                        detailLine = `<strong class="text-blue-500">${formatINR(it.target)}</strong> (${it.pct}% of ${formatINR(availBal)} available) · This month saved/invested: <strong class="text-[var(--text-primary)]">${formatINR(it.actual)}</strong>`;
+                        const overAmt = Math.abs(diff);
+                        statusBadge = `<span class="px-2 py-0.5 rounded-lg bg-red-500/15 text-red-500 text-[10.5px] font-bold tabular-nums">${formatINR(overAmt)} over budget!</span>`;
+                        detailLine = `<strong class="text-red-500">${formatINR(it.actual)}</strong> used of <strong class="text-[var(--text-primary)]">${formatINR(it.target)}</strong> (${usedPct}%) · <strong class="text-red-500">${formatINR(overAmt)} over budget</strong>`;
                       }
                     } else {
-                      usedPct = it.target > 0 ? Math.round((it.actual / it.target) * 100) : 0;
-                      const diff = it.target - it.actual;
-                      isOver = it.overIsBad && it.target > 0 && diff < 0;
-                      barWidth = it.target > 0 ? Math.min(100, usedPct) : 0;
-                      barColor = isOver ? 'bg-red-500' : it.bar;
-                      if (it.target <= 0) {
-                        statusBadge = '<span class="px-2 py-0.5 rounded-lg bg-[var(--bg-card)] text-[10px] font-semibold text-[var(--text-secondary)]">No budget set</span>';
-                        detailLine = `Used: <strong class="text-[var(--text-primary)]">${formatINR(it.actual)}</strong>`;
-                      } else if (it.overIsBad) {
-                        if (diff >= 0) {
-                          statusBadge = `<span class="px-2 py-0.5 rounded-lg bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[10.5px] font-bold tabular-nums">${formatINR(diff)} left</span>`;
-                          detailLine = `<strong class="text-[var(--text-primary)]">${formatINR(it.actual)}</strong> used of <strong class="text-[var(--text-primary)]">${formatINR(it.target)}</strong> (${usedPct}%) · <strong class="text-emerald-600 dark:text-emerald-400">${formatINR(diff)} left</strong>`;
-                        } else {
-                          const overAmt = Math.abs(diff);
-                          statusBadge = `<span class="px-2 py-0.5 rounded-lg bg-red-500/15 text-red-500 text-[10.5px] font-bold tabular-nums">${formatINR(overAmt)} over budget!</span>`;
-                          detailLine = `<strong class="text-red-500">${formatINR(it.actual)}</strong> used of <strong class="text-[var(--text-primary)]">${formatINR(it.target)}</strong> (${usedPct}%) · <strong class="text-red-500">${formatINR(overAmt)} over budget</strong>`;
-                        }
+                      if (diff > 0) {
+                        statusBadge = `<span class="px-2 py-0.5 rounded-lg bg-blue-500/15 text-blue-500 text-[10.5px] font-bold tabular-nums">${formatINR(diff)} left</span>`;
+                        detailLine = `<strong class="text-[var(--text-primary)]">${formatINR(it.actual)}</strong> saved/invested of <strong class="text-[var(--text-primary)]">${formatINR(it.target)}</strong> (${usedPct}%) · <strong class="text-blue-500">${formatINR(diff)} left</strong>`;
                       } else {
-                        if (diff > 0) {
-                          statusBadge = `<span class="px-2 py-0.5 rounded-lg bg-blue-500/15 text-blue-500 text-[10.5px] font-bold tabular-nums">${formatINR(diff)} left</span>`;
-                          detailLine = `<strong class="text-[var(--text-primary)]">${formatINR(it.actual)}</strong> saved/invested of <strong class="text-[var(--text-primary)]">${formatINR(it.target)}</strong> (${usedPct}%) · <strong class="text-blue-500">${formatINR(diff)} left</strong>`;
-                        } else {
-                          const extra = Math.abs(diff);
-                          statusBadge = `<span class="px-2 py-0.5 rounded-lg bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[10.5px] font-bold tabular-nums">Target reached!${extra > 0 ? ' +' + formatINR(extra) : ''}</span>`;
-                          detailLine = `<strong class="text-emerald-600 dark:text-emerald-400">${formatINR(it.actual)}</strong> saved/invested of <strong class="text-[var(--text-primary)]">${formatINR(it.target)}</strong> (${usedPct}%)`;
-                        }
+                        const extra = Math.abs(diff);
+                        statusBadge = `<span class="px-2 py-0.5 rounded-lg bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[10.5px] font-bold tabular-nums">Target reached!${extra > 0 ? ' +' + formatINR(extra) : ''}</span>`;
+                        detailLine = `<strong class="text-emerald-600 dark:text-emerald-400">${formatINR(it.actual)}</strong> saved/invested of <strong class="text-[var(--text-primary)]">${formatINR(it.target)}</strong> (${usedPct}%)`;
                       }
                     }
                     return `
@@ -1446,7 +1432,7 @@
                           <div class="flex items-center gap-1.5">
                             <span class="text-xs font-semibold ${it.text}">${it.label}</span>
                             <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[var(--bg-card)] text-[var(--text-secondary)]">${it.pct}%</span>
-                            <span role="button" tabindex="0" onclick="event.stopPropagation();openRuleModal('${it.key}')" class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[var(--bg-card)] hover:bg-emerald-500/15 text-[var(--text-secondary)] hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors">Edit ₹</span>
+                            ${!isAvailMode ? `<span role="button" tabindex="0" onclick="event.stopPropagation();openRuleModal('${it.key}')" class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[var(--bg-card)] hover:bg-emerald-500/15 text-[var(--text-secondary)] hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors">Edit ₹</span>` : ''}
                           </div>
                           ${statusBadge}
                         </div>
