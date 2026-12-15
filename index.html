@@ -3439,9 +3439,36 @@
         `;
       }
 
+      const levenshtein = (a, b) => {
+        if (Math.abs(a.length - b.length) > 2) return 99;
+        const dp = Array.from({ length: a.length + 1 }, (_, i) => i);
+        for (let j = 1; j <= b.length; j++) {
+          let prev = dp[0];
+          dp[0] = j;
+          for (let i = 1; i <= a.length; i++) {
+            const tmp = dp[i];
+            dp[i] = a[i - 1] === b[j - 1] ? prev : 1 + Math.min(prev, dp[i], dp[i - 1]);
+            prev = tmp;
+          }
+        }
+        return dp[a.length];
+      };
+      const stemWord = (w) => w.replace(/(es|s)$/, '');
+      const qWords = q.split(/\s+/).filter(Boolean);
       const matched = baseTxs.filter(t => {
         const hay = `${t.title || ''} ${t.category || ''} ${t.notes || ''}`.toLowerCase();
-        return hay.includes(q);
+        if (hay.includes(q)) return true;
+        const hayWords = hay.split(/[^a-z0-9]+/).filter(Boolean);
+        return qWords.every(qw => {
+          const qs = stemWord(qw);
+          if (hay.includes(qw) || (qs.length >= 3 && hay.includes(qs))) return true;
+          if (qw.length < 4) return false;
+          const maxDist = qw.length >= 6 ? 2 : 1;
+          return hayWords.some(hw => {
+            const hs = stemWord(hw);
+            return hw.startsWith(qs) || levenshtein(qw, hw) <= maxDist || levenshtein(qs, hs) <= maxDist;
+          });
+        });
       }).sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt || 0) - (a.createdAt || 0));
 
       const expMatched = matched.filter(t => t.type === 'expense');
