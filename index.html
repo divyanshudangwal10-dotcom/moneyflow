@@ -401,6 +401,7 @@
       { id: 'udhar', label: 'Udhar / Pending', icon: 'users', mobile: false },
       { id: 'calendar', label: 'Calendar', icon: 'calendar-days', mobile: false },
       { id: 'analytics', label: 'Analytics', icon: 'bar-chart-3', mobile: true },
+      { id: 'itemfinder', label: 'Item Finder', icon: 'search', mobile: false },
       { id: 'review', label: 'Monthly Review', icon: 'file-text', mobile: false },
       { id: 'nospend', label: 'No-Spend', icon: 'shield-check', mobile: false },
       { id: 'settings', label: 'Settings', icon: 'settings', mobile: false }
@@ -419,6 +420,9 @@
       activeTab: 'dashboard',
       selectedMonth: currentMonthISO(),
       calendarSelectedDate: todayISO(),
+      moneyRuleOpen: false,
+      itemFinderQuery: '',
+      itemFinderScope: 'month',
       transactions: [],
       budgets: {}, // { 'YYYY-MM': { overallLimit: number, categories: { [cat]: number } } }
       savingsGoals: [],
@@ -1219,6 +1223,7 @@
       else if (tab === 'udhar') renderUdhar(main);
       else if (tab === 'calendar') renderCalendar(main);
       else if (tab === 'analytics') renderAnalytics(main);
+      else if (tab === 'itemfinder') renderItemFinder(main);
       else if (tab === 'review') renderMonthlyReview(main);
       else if (tab === 'nospend') renderNoSpend(main);
       else if (tab === 'settings') renderSettings(main);
@@ -1371,24 +1376,32 @@
               { key: 'want', label: 'Want (Shauk)', pct: wantPctDisp, actual: Math.round(curr.wantTotal || 0), target: wantTarget, bar: 'bg-amber-500', text: 'text-amber-500', overIsBad: true, preset: "{type:'expense',scope:'month',needWant:'want'}" }
             ];
             const overItems = items.filter(it => it.overIsBad && it.target > 0 && it.actual > it.target);
+            const isMrOpen = !!state.moneyRuleOpen;
             return `
               <div class="mf-card p-4 sm:p-5 space-y-3">
-                <div class="flex items-start justify-between gap-2">
-                  <div>
+                <div onclick="toggleMoneyRuleCard()" class="flex items-center justify-between gap-2 cursor-pointer select-none">
+                  <div class="min-w-0">
                     <h2 class="text-xs sm:text-sm font-semibold flex items-center gap-1.5">
-                      <i data-lucide="sliders-horizontal" class="w-4 h-4 text-emerald-500"></i>
-                      Money Rule (${needPctDisp}% Need · ${investPctDisp}% Save/Invest · ${wantPctDisp}% Want)
+                      <i data-lucide="sliders-horizontal" class="w-4 h-4 text-emerald-500 shrink-0"></i>
+                      <span class="truncate">Money Rule (${needPctDisp}% Need · ${investPctDisp}% Save/Invest · ${wantPctDisp}% Want)</span>
                     </h2>
-                    <p class="text-[11px] text-[var(--text-secondary)] mt-0.5">
+                    <p class="text-[11px] text-[var(--text-secondary)] mt-0.5 truncate">
                       ${isAvailMode
-                        ? `This Month Received: <strong class="text-emerald-600 dark:text-emerald-400 tabular-nums">${formatINR(monthReceived)}</strong> · Available: <strong class="tabular-nums">${formatINR(availBal)}</strong>`
-                        : `Full Budget (Custom): <strong class="text-[var(--text-primary)] tabular-nums">${formatINR(customBase)}</strong> · Available: <strong class="tabular-nums">${formatINR(availBal)}</strong>`
+                        ? `This Month: <strong class="text-emerald-600 dark:text-emerald-400 tabular-nums">${formatINR(monthReceived)}</strong> · Need: <strong>${formatINR(items[0].actual)}</strong> · Want: <strong class="${overItems.some(o=>o.key==='want') ? 'text-red-500' : ''}">${formatINR(items[2].actual)}</strong>`
+                        : `Full Budget: <strong class="text-[var(--text-primary)] tabular-nums">${formatINR(customBase)}</strong> · Available: <strong class="tabular-nums">${formatINR(availBal)}</strong>`
                       }
                     </p>
                   </div>
-                  ${!isAvailMode ? `<button type="button" onclick="openRuleModal()" class="px-3 py-1.5 rounded-xl bg-[var(--bg-subtle)] hover:opacity-80 text-[11px] font-semibold shrink-0">Edit Rule</button>` : `<span class="px-2.5 py-1 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-[10px] font-semibold shrink-0">50/30/20 Auto</span>`}
+                  <div class="flex items-center gap-1.5 shrink-0">
+                    ${isMrOpen && !isAvailMode ? `<button type="button" onclick="event.stopPropagation();openRuleModal()" class="px-2.5 py-1.5 rounded-xl bg-[var(--bg-subtle)] hover:opacity-80 text-[11px] font-semibold">Edit Rule</button>` : ''}
+                    ${isMrOpen && isAvailMode ? `<span class="hidden sm:inline-block px-2 py-1 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-[10px] font-semibold">50/30/20 Auto</span>` : ''}
+                    <button type="button" onclick="event.stopPropagation();toggleMoneyRuleCard()" class="w-8 h-8 rounded-xl bg-[var(--bg-subtle)] hover:bg-[var(--border-subtle)] flex items-center justify-center transition-transform" aria-label="Toggle Money Rule">
+                      <i data-lucide="${isMrOpen ? 'chevron-up' : 'chevron-down'}" class="w-4 h-4 text-[var(--text-primary)]"></i>
+                    </button>
+                  </div>
                 </div>
 
+                <div class="${isMrOpen ? 'space-y-3' : 'hidden'}">
                 <div class="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[var(--bg-subtle)]">
                   <button type="button" onclick="setMoneyRuleMode('available')" class="py-1.5 px-2 rounded-lg text-[11px] font-semibold transition-all ${isAvailMode ? 'bg-[var(--bg-card)] text-emerald-600 dark:text-emerald-400 shadow-sm' : 'text-[var(--text-secondary)]'}">This Month (${formatINR(monthReceived)})</button>
                   <button type="button" onclick="setMoneyRuleMode('budget')" class="py-1.5 px-2 rounded-lg text-[11px] font-semibold transition-all ${!isAvailMode ? 'bg-[var(--bg-card)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-secondary)]'}">Full Budget (${formatINR(customBase)})</button>
@@ -1451,6 +1464,7 @@
                     ⚠️ ${overItems.map(o => `${o.label} is ${formatINR(o.actual - o.target)} over budget`).join(' · ')} — spend less in other categories to balance it out.
                   </div>
                 ` : ''}
+                </div>
               </div>
             `;
           })()}
@@ -3381,6 +3395,168 @@
           </div>
         </div>
       `;
+    }
+
+    window.toggleMoneyRuleCard = function() {
+      state.moneyRuleOpen = !state.moneyRuleOpen;
+      renderApp();
+    };
+
+    // --- 7J2. ITEM / CATEGORY SPEND FINDER (Separate Tool in More Menu) ---
+    function buildItemFinderResultsHTML(query, scope) {
+      const ym = state.selectedMonth;
+      const q = (query || '').trim().toLowerCase();
+      const baseTxs = state.transactions.filter(t => scope === 'all' || (t.date || '').startsWith(ym));
+
+      if (!q) {
+        // Show top spent categories & recent frequent items in this period
+        const expByCat = {};
+        baseTxs.filter(t => t.type === 'expense').forEach(t => {
+          const c = t.category || 'Other';
+          expByCat[c] = (expByCat[c] || 0) + (Number(t.amount) || 0);
+        });
+        const topCats = Object.entries(expByCat).sort((a, b) => b[1] - a[1]).slice(0, 6);
+        return `
+          <div class="mf-card p-6 text-center space-y-3">
+            <div class="w-12 h-12 rounded-2xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center mx-auto">
+              <i data-lucide="search" class="w-6 h-6"></i>
+            </div>
+            <div>
+              <h3 class="text-sm font-semibold">Koi bhi item ya category search karein</h3>
+              <p class="text-xs text-[var(--text-secondary)] mt-1">Jaise <strong>biscuits</strong>, <strong>chai</strong>, <strong>shopping</strong>, <strong>petrol</strong> — turant dikhega ki ${scope === 'month' ? getMonthLabel(ym) : 'All-Time'} me kitna kharch hua.</p>
+            </div>
+            ${topCats.length > 0 ? `
+              <div class="pt-2">
+                <div class="text-[11px] text-[var(--text-secondary)] mb-2">Is period ki top categories (tap to check):</div>
+                <div class="flex flex-wrap justify-center gap-2">
+                  ${topCats.map(([c, v]) => `
+                    <button type="button" onclick="setItemFinderQuery('${c.replace(/'/g, "\\'")}')" class="px-3 py-1.5 rounded-xl bg-[var(--bg-subtle)] hover:bg-emerald-500/15 text-xs font-medium transition-colors">${escapeHTML(c)} · <span class="font-bold text-red-500 tabular-nums">${formatINR(v)}</span></button>
+                  `).join('')}
+                </div>
+              </div>
+            ` : ''}
+          </div>
+        `;
+      }
+
+      const matched = baseTxs.filter(t => {
+        const hay = `${t.title || ''} ${t.category || ''} ${t.notes || ''}`.toLowerCase();
+        return hay.includes(q);
+      }).sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt || 0) - (a.createdAt || 0));
+
+      const expMatched = matched.filter(t => t.type === 'expense');
+      const refMatched = matched.filter(t => t.type === 'refund' || t.type === 'refund_in');
+      const grossExp = expMatched.reduce((s, t) => s + (Number(t.amount) || 0), 0);
+      const refAmt = refMatched.reduce((s, t) => s + (Number(t.amount) || 0), 0);
+      const netSpent = Math.max(0, grossExp - refAmt);
+      const needAmt = expMatched.filter(t => t.needWant !== 'want' && !t.isUnnecessary).reduce((s, t) => s + (Number(t.amount) || 0), 0);
+      const wantAmt = expMatched.filter(t => t.needWant === 'want' || t.isUnnecessary).reduce((s, t) => s + (Number(t.amount) || 0), 0);
+      const otherAmt = matched.filter(t => t.type !== 'expense' && t.type !== 'refund' && t.type !== 'refund_in').reduce((s, t) => s + (Number(t.amount) || 0), 0);
+
+      return `
+        <div class="space-y-4">
+          <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            <div class="mf-card p-4">
+              <span class="text-[11px] text-[var(--text-secondary)]">Total Spent ("${escapeHTML(query.trim())}")</span>
+              <div class="text-xl sm:text-2xl font-bold text-red-500 tabular-nums mt-1">${formatINR(netSpent)}</div>
+              ${refAmt > 0 ? `<div class="text-[10px] text-emerald-500 mt-0.5">Gross ${formatINR(grossExp)} - ${formatINR(refAmt)} refund</div>` : ''}
+            </div>
+            <div class="mf-card p-4">
+              <span class="text-[11px] text-[var(--text-secondary)]">Kitni Baar Liya</span>
+              <div class="text-xl sm:text-2xl font-bold tabular-nums mt-1">${expMatched.length} <span class="text-xs font-normal text-[var(--text-secondary)]">bar (${matched.length} total)</span></div>
+              ${otherAmt > 0 ? `<div class="text-[10px] text-[var(--text-secondary)] mt-0.5">Other logs: ${formatINR(otherAmt)}</div>` : ''}
+            </div>
+            <div class="mf-card p-4 col-span-2 sm:col-span-1">
+              <span class="text-[11px] text-[var(--text-secondary)]">Need vs Want Split</span>
+              <div class="flex items-center gap-3 mt-1.5 text-xs font-semibold tabular-nums">
+                <span class="text-emerald-600 dark:text-emerald-400">Need: ${formatINR(needAmt)}</span>
+                <span class="text-amber-500">Want: ${formatINR(wantAmt)}</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="mf-card p-4 sm:p-5">
+            <h3 class="text-xs sm:text-sm font-semibold mb-3">Matching Transactions (${matched.length})</h3>
+            ${matched.length === 0 ? `
+              <p class="text-xs text-[var(--text-secondary)] py-4 text-center">"${escapeHTML(query.trim())}" ke liye ${scope === 'month' ? getMonthLabel(ym) : 'All-Time'} me koi transaction nahi mila.</p>
+            ` : `
+              <div class="divide-y divide-[var(--border-subtle)]">
+                ${matched.map(t => `
+                  <div class="py-2.5 flex items-center justify-between gap-3">
+                    <div class="min-w-0">
+                      <div class="text-sm font-medium truncate">${escapeHTML(t.title)}</div>
+                      <div class="text-[11px] text-[var(--text-secondary)]">${escapeHTML(t.category)} · ${t.date} · ${escapeHTML(t.paymentMethod)}${t.onlineAccount ? ` (${escapeHTML(t.onlineAccount)})` : ''}</div>
+                    </div>
+                    <div class="flex items-center gap-2 shrink-0">
+                      <span class="text-sm font-semibold tabular-nums ${(t.type==='income'||t.type==='refund'||t.type==='refund_in'||t.type==='savings_withdraw')?'text-emerald-500':'text-red-500'}">${(t.type==='income'||t.type==='refund'||t.type==='refund_in'||t.type==='savings_withdraw')?'+':'-'}${formatINR(t.amount)}</span>
+                      <button type="button" onclick="openTxModal('${t.id}')" class="p-1.5 rounded-lg bg-[var(--bg-subtle)] text-[var(--text-secondary)]" aria-label="Edit"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            `}
+          </div>
+        </div>
+      `;
+    }
+
+    window.setItemFinderQuery = function(q) {
+      state.itemFinderQuery = q;
+      const inp = document.getElementById('itemfinder-input');
+      if (inp) inp.value = q;
+      const resEl = document.getElementById('itemfinder-results');
+      if (resEl) {
+        resEl.innerHTML = buildItemFinderResultsHTML(q, state.itemFinderScope);
+        if (window.lucide) lucide.createIcons();
+      }
+    };
+
+    window.setItemFinderScope = function(sc) {
+      state.itemFinderScope = sc;
+      renderApp();
+    };
+
+    function renderItemFinder(container) {
+      const ym = state.selectedMonth;
+      const scope = state.itemFinderScope || 'month';
+      container.innerHTML = `
+        <div class="space-y-5 fade-in max-w-4xl mx-auto">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 class="text-lg font-semibold">Item / Spend Finder</h2>
+              <p class="text-xs text-[var(--text-secondary)]">Koi bhi item ya category likhein (jaise biscuits, chai, shopping) — us mahine ka total kharch turant dekhein</p>
+            </div>
+            <div class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[var(--bg-subtle)] self-start">
+              <button type="button" onclick="setItemFinderScope('month')" class="px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${scope === 'month' ? 'bg-[var(--bg-card)] text-emerald-600 dark:text-emerald-400 shadow-sm' : 'text-[var(--text-secondary)]'}">${getMonthLabel(ym)}</button>
+              <button type="button" onclick="setItemFinderScope('all')" class="px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${scope === 'all' ? 'bg-[var(--bg-card)] text-emerald-600 dark:text-emerald-400 shadow-sm' : 'text-[var(--text-secondary)]'}">All-Time</button>
+            </div>
+          </div>
+
+          <div class="mf-card p-3 sm:p-4">
+            <div class="relative flex items-center">
+              <i data-lucide="search" class="w-4 h-4 text-[var(--text-secondary)] absolute left-3.5 pointer-events-none"></i>
+              <input id="itemfinder-input" type="text" value="${escapeHTML(state.itemFinderQuery || '')}" placeholder="Type item or category (e.g., biscuits, chai, petrol, shopping)..." class="w-full pl-10 pr-16 py-2.5 rounded-xl bg-[var(--bg-subtle)] text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40" />
+              <button type="button" onclick="setItemFinderQuery('')" class="absolute right-2.5 px-2.5 py-1 rounded-lg bg-[var(--bg-card)] text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]">Clear</button>
+            </div>
+          </div>
+
+          <div id="itemfinder-results">
+            ${buildItemFinderResultsHTML(state.itemFinderQuery, scope)}
+          </div>
+        </div>
+      `;
+
+      const inp = document.getElementById('itemfinder-input');
+      if (inp) {
+        inp.addEventListener('input', (e) => {
+          state.itemFinderQuery = e.target.value;
+          const resEl = document.getElementById('itemfinder-results');
+          if (resEl) {
+            resEl.innerHTML = buildItemFinderResultsHTML(state.itemFinderQuery, state.itemFinderScope);
+            if (window.lucide) lucide.createIcons();
+          }
+        });
+      }
     }
 
     // --- 7K. NO-SPEND CHALLENGE ---
