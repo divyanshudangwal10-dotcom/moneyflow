@@ -3635,10 +3635,48 @@
     };
 
     function getReservedPots() {
-      if (!Array.isArray(state.settings.reservedPots) || state.settings.reservedPots.length === 0) {
-        return [{ id: 'emi', name: 'EMI', balances: { SBI: 0, Slice: 0, FamPay: 0, Cash: 0 }, createdAt: 0 }];
-      }
-      return state.settings.reservedPots;
+      const basePots = (!Array.isArray(state.settings.reservedPots) || state.settings.reservedPots.length === 0)
+        ? [{ id: 'emi', name: 'EMI', balances: { SBI: 0, Slice: 0, FamPay: 0, Cash: 0 }, createdAt: 0 }]
+        : state.settings.reservedPots;
+
+      const pots = basePots.map(p => ({
+        ...p,
+        balances: { SBI: 0, Slice: 0, FamPay: 0, Cash: 0 }
+      }));
+      const byName = {};
+      pots.forEach(p => { byName[(p.name || '').toLowerCase()] = p; });
+
+      const sorted = [...state.transactions].sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.createdAt || 0) - (b.createdAt || 0));
+      sorted.forEach(t => {
+        const amt = Number(t.amount) || 0;
+        if (amt <= 0) return;
+        if (t.type === 'reserved_in' || t.type === 'reserved_release') {
+          const pot = byName[(t.category || '').toLowerCase()];
+          if (!pot) return;
+          const acc = t.paymentMethod === 'Cash' ? 'Cash' : (t.onlineAccount || 'SBI');
+          if (!(acc in pot.balances)) pot.balances[acc] = 0;
+          if (t.type === 'reserved_in') pot.balances[acc] += amt;
+          else pot.balances[acc] = Math.max(0, pot.balances[acc] - amt);
+        } else if (t.type === 'reserved_transfer') {
+          let potName = '';
+          const mNote = (t.notes || '').match(/^Reserved \((.+)\)$/);
+          if (mNote) potName = mNote[1];
+          else if ((t.title || '').includes(':')) potName = t.title.split(':')[0].trim();
+          const pot = byName[potName.toLowerCase()];
+          if (!pot) return;
+          let from = t.fromAccount || '', to = t.toAccount || '';
+          if (!from || !to) {
+            const mTitle = (t.title || '').match(/:\s*(SBI|Slice|FamPay|Cash)\s+to\s+(SBI|Slice|FamPay|Cash)/i);
+            if (mTitle) { from = mTitle[1]; to = mTitle[2]; }
+          }
+          if (from && to && from in pot.balances && to in pot.balances) {
+            const moved = Math.min(pot.balances[from], amt);
+            pot.balances[from] -= moved;
+            pot.balances[to] += moved;
+          }
+        }
+      });
+      return pots;
     }
 
     function getPotTotal(pot) {
@@ -3908,6 +3946,8 @@
             date: todayISO(),
             paymentMethod,
             onlineAccount,
+            fromAccount: from,
+            toAccount: to,
             notes: `Reserved (${pot.name})`,
             isUnnecessary: false,
             needWant: null,
