@@ -402,6 +402,7 @@
       { id: 'udhar', label: 'Udhar / Pending', icon: 'users', mobile: false },
       { id: 'calendar', label: 'Calendar', icon: 'calendar-days', mobile: false },
       { id: 'analytics', label: 'Analytics', icon: 'bar-chart-3', mobile: true },
+      { id: 'reserved', label: 'Reserved Funds', icon: 'lock', mobile: false },
       { id: 'itemfinder', label: 'Item Finder', icon: 'search', mobile: false },
       { id: 'review', label: 'Monthly Review', icon: 'file-text', mobile: false },
       { id: 'nospend', label: 'No-Spend', icon: 'shield-check', mobile: false },
@@ -441,6 +442,7 @@
         noSpendMonthlyTarget: 15,
         rule503020: { need: 50, invest: 30, want: 20, baseBudget: 3000, mode: 'available' },
         fampayPockets: { need: 0, want: 0, activeTab: 'need' },
+        reservedPots: [{ id: 'emi', name: 'EMI', balances: { SBI: 0, Slice: 0, FamPay: 0, Cash: 0 }, createdAt: Date.now() }],
         customCategories: { expense: [], income: [], investment: [], emi: [], savings: [] },
         onboardingDismissed: false
       },
@@ -671,6 +673,8 @@
           else if (t.category === 'Coins to Online') { coinsOut += amt; onlineIn += amt; onlineOtherIn += amt; }
           else if (['SBI to Slice', 'Slice to SBI', 'SBI to FamPay', 'FamPay to SBI', 'Slice to FamPay', 'FamPay to Slice'].includes(t.category) || /^((sbi|slice|fampay)\s*to\s*(sbi|slice|fampay))$/i.test((t.title||'').trim())) { /* internal online transfer */ }
           else { onlineOut += amt; cashIn += amt; }
+        } else if (t.type === 'reserved_in' || t.type === 'reserved_release') {
+          // Reserved holds/releases affect Available Balance via cumIn/cumOut below, not expenses or monthly income
         } else if (t.type === 'savings_withdraw') {
           if (isCash) cashIn += amt; else if (isCoins) coinsIn += amt; else { onlineIn += amt; onlineOtherIn += amt; }
           savings -= amt;
@@ -740,7 +744,7 @@
       state.transactions.forEach(t => {
         if (!t.date || t.date.slice(0, 7) > ym || t.type === 'transfer') return;
         const amt = Number(t.amount) || 0;
-        if (t.type === 'income' || t.type === 'refund' || t.type === 'refund_in' || t.type === 'savings_withdraw') cumIn += amt;
+        if (t.type === 'income' || t.type === 'refund' || t.type === 'refund_in' || t.type === 'savings_withdraw' || t.type === 'reserved_release') cumIn += amt;
         else cumOut += amt;
       });
       const availableBalance = cumIn - cumOut;
@@ -779,6 +783,10 @@
             coinsOut += amt; onlineIn += amt; addAccIn(acc, amt);
           }
           else { onlineOut += amt; cashIn += amt; }
+        } else if (t.type === 'reserved_in' || t.type === 'reserved_release') {
+          // Funds remain in the bank/cash account until transferred or paid out
+        } else if (t.type === 'reserved_in' || t.type === 'reserved_release') {
+          map[t.id] = null;
         } else if (t.type === 'income' || t.type === 'refund' || t.type === 'refund_in' || t.type === 'savings_withdraw') {
           if (isCash) cashIn += amt;
           else if (isCoins) coinsIn += amt;
@@ -1216,6 +1224,7 @@
       else if (tab === 'udhar') renderUdhar(main);
       else if (tab === 'calendar') renderCalendar(main);
       else if (tab === 'analytics') renderAnalytics(main);
+      else if (tab === 'reserved') renderReservedFunds(main);
       else if (tab === 'itemfinder') renderItemFinder(main);
       else if (tab === 'review') renderMonthlyReview(main);
       else if (tab === 'nospend') renderNoSpend(main);
@@ -1667,6 +1676,46 @@
               ` : ''}
             </div>
           </div>
+
+          <!-- Reserved Funds Summary Card -->
+          ${(() => {
+            const pots = getReservedPots();
+            const totalRes = pots.reduce((s, p) => s + getPotTotal(p), 0);
+            return `
+              <div class="mf-card p-5 space-y-3">
+                <div class="flex items-center justify-between gap-2">
+                  <div>
+                    <div class="flex items-center gap-2">
+                      <span class="text-xs font-medium text-[var(--text-secondary)]">Reserved Funds</span>
+                      <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-500/15 text-indigo-500">Excluded from Available</span>
+                    </div>
+                    <div class="text-2xl font-bold tracking-tight tabular-nums text-[var(--text-primary)] mt-1">${formatINR(totalRes)}</div>
+                  </div>
+                  <div class="flex items-center gap-1.5 shrink-0">
+                    <button type="button" onclick="openReservedAddModal()" class="px-2.5 py-2 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-500 text-xs font-semibold">+ Add</button>
+                    <button type="button" onclick="state.activeTab='reserved';renderApp()" class="px-2.5 py-2 rounded-xl bg-[var(--bg-subtle)] hover:opacity-80 text-xs font-semibold">Manage →</button>
+                  </div>
+                </div>
+                ${pots.length > 0 ? `
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 border-t border-[var(--border-subtle)]">
+                    ${pots.map(p => {
+                      const tot = getPotTotal(p);
+                      const parts = ['SBI', 'Slice', 'FamPay', 'Cash'].filter(k => (p.balances?.[k] || 0) > 0).map(k => `${k}: ${formatINR(p.balances[k])}`);
+                      return `
+                        <button type="button" onclick="state.activeTab='reserved';renderApp()" class="p-2.5 rounded-xl bg-[var(--bg-subtle)] hover:bg-indigo-500/10 text-left transition-colors">
+                          <div class="flex items-center justify-between gap-2">
+                            <span class="text-xs font-semibold text-[var(--text-primary)] truncate">${escapeHTML(p.name)}</span>
+                            <span class="text-sm font-bold tabular-nums text-indigo-500">${formatINR(tot)}</span>
+                          </div>
+                          <div class="text-[10px] text-[var(--text-secondary)] mt-0.5 truncate">${parts.length ? parts.join(' · ') : 'No funds reserved'}</div>
+                        </button>
+                      `;
+                    }).join('')}
+                  </div>
+                ` : ''}
+              </div>
+            `;
+          })()}
 
           ${(() => {
             const pLent = state.udhar.filter(u => u.status === 'pending' && u.direction === 'lent').reduce((a, u) => a + (Number(u.amount)||0), 0);
@@ -3564,6 +3613,462 @@
     window.setItemFinderScope = function(sc) {
       state.itemFinderScope = sc;
       renderApp();
+    };
+
+    function getReservedPots() {
+      if (!Array.isArray(state.settings.reservedPots) || state.settings.reservedPots.length === 0) {
+        return [{ id: 'emi', name: 'EMI', balances: { SBI: 0, Slice: 0, FamPay: 0, Cash: 0 }, createdAt: 0 }];
+      }
+      return state.settings.reservedPots;
+    }
+
+    function getPotTotal(pot) {
+      const b = pot?.balances || {};
+      return (Number(b.SBI)||0) + (Number(b.Slice)||0) + (Number(b.FamPay)||0) + (Number(b.Cash)||0);
+    }
+
+    function renderReservedFunds(container) {
+      const pots = getReservedPots();
+      const totalRes = pots.reduce((s, p) => s + getPotTotal(p), 0);
+      const curr = getMonthSummary(state.selectedMonth);
+      const accounts = ['SBI', 'Slice', 'FamPay', 'Cash'];
+      const resHistory = state.transactions
+        .filter(t => t.type === 'reserved_in' || t.type === 'reserved_release')
+        .sort((a, b) => (b.date||'').localeCompare(a.date||'') || (b.createdAt||0) - (a.createdAt||0))
+        .slice(0, 15);
+
+      container.innerHTML = `
+        <div class="space-y-5">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h1 class="text-xl font-bold">Reserved Funds</h1>
+              <p class="text-xs text-[var(--text-secondary)]">Set aside money by category and bank, separate from Available Balance.</p>
+            </div>
+            <div class="flex items-center gap-2">
+              <button type="button" onclick="openNewReservedCatModal()" class="px-3 py-2 rounded-xl bg-[var(--bg-subtle)] hover:bg-indigo-500/15 text-xs font-semibold">+ New Category</button>
+              <button type="button" onclick="openReservedAddModal()" class="px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold">+ Add Funds</button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-3">
+            <div class="mf-card p-4">
+              <div class="text-xs text-[var(--text-secondary)]">Total Reserved</div>
+              <div class="text-2xl font-bold tabular-nums text-indigo-500 mt-1">${formatINR(totalRes)}</div>
+            </div>
+            <div class="mf-card p-4">
+              <div class="text-xs text-[var(--text-secondary)]">Available Balance</div>
+              <div class="text-2xl font-bold tabular-nums mt-1">${formatINR(curr.availableBalance)}</div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            ${pots.map(p => {
+              const tot = getPotTotal(p);
+              return `
+                <div class="mf-card p-5 space-y-4">
+                  <div class="flex items-start justify-between gap-2">
+                    <div>
+                      <h3 class="text-base font-bold">${escapeHTML(p.name)}</h3>
+                      <div class="text-2xl font-bold tabular-nums text-indigo-500 mt-0.5">${formatINR(tot)}</div>
+                    </div>
+                    ${tot === 0 && pots.length > 1 ? `
+                      <button type="button" onclick="deleteReservedPot('${escapeHTML(p.id)}')" class="p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-red-500 hover:bg-red-500/10" title="Delete Category">
+                        <i data-lucide="trash-2" class="w-4 h-4"></i>
+                      </button>
+                    ` : ''}
+                  </div>
+
+                  <div class="grid grid-cols-2 gap-2">
+                    ${accounts.map(acc => {
+                      const val = Number(p.balances?.[acc] || 0);
+                      const colorCls = acc === 'SBI' ? 'text-blue-500' : acc === 'Slice' ? 'text-purple-500' : acc === 'FamPay' ? 'text-amber-500' : 'text-emerald-500';
+                      return `
+                        <div class="p-2.5 rounded-xl bg-[var(--bg-subtle)] flex items-center justify-between">
+                          <span class="text-[11px] font-semibold ${colorCls}">${acc}</span>
+                          <span class="text-xs font-bold tabular-nums">${formatINR(val)}</span>
+                        </div>
+                      `;
+                    }).join('')}
+                  </div>
+
+                  <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
+                    <button type="button" onclick="openReservedAddModal('${escapeHTML(p.id)}')" class="py-2 px-2 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-500 text-[11px] font-semibold">+ Add</button>
+                    <button type="button" onclick="openReservedBankTransferModal('${escapeHTML(p.id)}')" class="py-2 px-2 rounded-xl bg-[var(--bg-subtle)] hover:bg-blue-500/15 text-blue-500 text-[11px] font-semibold">⇄ Transfer</button>
+                    <button type="button" onclick="openReservedPayModal('${escapeHTML(p.id)}')" class="py-2 px-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-600 dark:text-emerald-400 text-[11px] font-semibold">Pay / Spend</button>
+                    <button type="button" onclick="openReservedReturnModal('${escapeHTML(p.id)}')" class="py-2 px-2 rounded-xl bg-[var(--bg-subtle)] hover:bg-amber-500/15 text-[var(--text-secondary)] text-[11px] font-semibold">Return</button>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+
+          ${resHistory.length > 0 ? `
+            <div class="mf-card p-5 space-y-3">
+              <h3 class="text-sm font-semibold">Recent Reserved Activity</h3>
+              <div class="divide-y divide-[var(--border-subtle)]">
+                ${resHistory.map(t => `
+                  <div class="py-2.5 flex items-center justify-between gap-2 text-xs">
+                    <div class="min-w-0">
+                      <div class="font-medium truncate">${escapeHTML(t.title)}</div>
+                      <div class="text-[11px] text-[var(--text-secondary)]">${escapeHTML(t.category)} · ${t.date} · ${escapeHTML(t.onlineAccount || t.paymentMethod)}</div>
+                    </div>
+                    <div class="font-bold tabular-nums shrink-0 ${t.type === 'reserved_in' ? 'text-indigo-500' : 'text-emerald-500'}">
+                      ${t.type === 'reserved_in' ? '+' : '-'}${formatINR(t.amount)}
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          ` : ''}
+        </div>
+      `;
+    }
+
+    window.openNewReservedCatModal = function() {
+      openConfirmDialog({
+        title: 'New Reserved Category',
+        message: 'Create a custom category to hold funds separately:',
+        confirmText: 'Create',
+        confirmClass: 'bg-indigo-600 text-white',
+        extraHTML: `
+          <div>
+            <label class="block text-[11px] font-semibold text-[var(--text-secondary)] mb-1">Category Name</label>
+            <input id="res-new-name" type="text" placeholder="e.g. College Fees, Trip, Phone" class="w-full px-3 py-2 rounded-xl bg-[var(--bg-subtle)] text-sm font-semibold" />
+          </div>
+        `,
+        onConfirm: async () => {
+          const name = (document.getElementById('res-new-name').value || '').trim();
+          if (!name) { showToast('Please enter a category name', 'error'); return false; }
+          const pots = [...getReservedPots()];
+          if (pots.some(p => p.name.toLowerCase() === name.toLowerCase())) {
+            showToast('Category already exists', 'error'); return false;
+          }
+          pots.push({ id: uid(), name, balances: { SBI: 0, Slice: 0, FamPay: 0, Cash: 0 }, createdAt: Date.now() });
+          await saveSetting('reservedPots', pots);
+          showToast(`Category "${name}" created`);
+          renderApp();
+        }
+      });
+    };
+
+    window.deleteReservedPot = async function(potId) {
+      const pots = getReservedPots().filter(p => p.id !== potId);
+      await saveSetting('reservedPots', pots);
+      showToast('Category deleted');
+      renderApp();
+    };
+
+    window.openReservedAddModal = function(defaultPotId = '') {
+      const pots = getReservedPots();
+      openConfirmDialog({
+        title: 'Add Funds to Reserved',
+        message: 'Move money from Available Balance into a reserved category:',
+        confirmText: 'Reserve Funds',
+        confirmClass: 'bg-indigo-600 text-white',
+        extraHTML: `
+          <div class="space-y-3">
+            <div>
+              <label class="block text-[11px] font-semibold text-[var(--text-secondary)] mb-1">Category</label>
+              <select id="res-add-pot" class="w-full px-3 py-2 rounded-xl bg-[var(--bg-subtle)] text-xs font-semibold">
+                ${pots.map(p => `<option value="${escapeHTML(p.id)}" ${p.id === defaultPotId ? 'selected' : ''}>${escapeHTML(p.name)}</option>`).join('')}
+              </select>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="block text-[11px] font-semibold text-[var(--text-secondary)] mb-1">Account / Bank</label>
+                <select id="res-add-acc" class="w-full px-3 py-2 rounded-xl bg-[var(--bg-subtle)] text-xs font-semibold">
+                  <option value="SBI">SBI</option>
+                  <option value="Slice">Slice</option>
+                  <option value="FamPay">FamPay</option>
+                  <option value="Cash">Cash</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-[11px] font-semibold text-[var(--text-secondary)] mb-1">Amount (₹)</label>
+                <input id="res-add-amt" type="number" min="1" placeholder="e.g. 500" class="w-full px-3 py-2 rounded-xl bg-[var(--bg-subtle)] text-sm font-semibold tabular-nums" />
+              </div>
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-[var(--text-secondary)] mb-1">Note (optional)</label>
+              <input id="res-add-note" type="text" placeholder="e.g. Monthly EMI reserve" class="w-full px-3 py-2 rounded-xl bg-[var(--bg-subtle)] text-xs" />
+            </div>
+          </div>
+        `,
+        onConfirm: async () => {
+          const potId = document.getElementById('res-add-pot').value;
+          const acc = document.getElementById('res-add-acc').value;
+          const amt = Math.round(Number(document.getElementById('res-add-amt').value) || 0);
+          const note = (document.getElementById('res-add-note').value || '').trim();
+          if (amt <= 0) { showToast('Please enter a valid amount', 'error'); return false; }
+          const pots = getReservedPots().map(p => ({ ...p, balances: { ...(p.balances || { SBI: 0, Slice: 0, FamPay: 0, Cash: 0 }) } }));
+          const pot = pots.find(p => p.id === potId);
+          if (!pot) return false;
+          pot.balances[acc] = (Number(pot.balances[acc]) || 0) + amt;
+          await saveSetting('reservedPots', pots);
+          const tx = {
+            id: uid(),
+            title: note || `Reserved for ${pot.name}`,
+            amount: amt,
+            type: 'reserved_in',
+            category: pot.name,
+            date: todayISO(),
+            paymentMethod: acc === 'Cash' ? 'Cash' : 'UPI',
+            onlineAccount: acc === 'Cash' ? null : acc,
+            notes: '',
+            isUnnecessary: false,
+            needWant: null,
+            createdAt: Date.now()
+          };
+          state.transactions.push(tx);
+          await dbPut('transactions', tx);
+          showToast(`${formatINR(amt)} reserved in ${pot.name} (${acc})`);
+          renderApp();
+        }
+      });
+    };
+
+    window.openReservedBankTransferModal = function(potId) {
+      const pots = getReservedPots();
+      const pot = pots.find(p => p.id === potId);
+      if (!pot) return;
+      const accounts = ['SBI', 'Slice', 'FamPay', 'Cash'];
+      openConfirmDialog({
+        title: `Transfer Bank · ${pot.name}`,
+        message: 'Move reserved funds from one bank/account to another:',
+        confirmText: 'Transfer',
+        confirmClass: 'bg-blue-600 text-white',
+        extraHTML: `
+          <div class="space-y-3">
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="block text-[11px] font-semibold text-[var(--text-secondary)] mb-1">From Account</label>
+                <select id="res-trf-from" class="w-full px-3 py-2 rounded-xl bg-[var(--bg-subtle)] text-xs font-semibold">
+                  ${accounts.map(a => `<option value="${a}">${a} (${formatINR(pot.balances?.[a] || 0)})</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label class="block text-[11px] font-semibold text-[var(--text-secondary)] mb-1">To Account</label>
+                <select id="res-trf-to" class="w-full px-3 py-2 rounded-xl bg-[var(--bg-subtle)] text-xs font-semibold">
+                  ${accounts.map((a, idx) => `<option value="${a}" ${idx === 1 ? 'selected' : ''}>${a} (${formatINR(pot.balances?.[a] || 0)})</option>`).join('')}
+                </select>
+              </div>
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-[var(--text-secondary)] mb-1">Amount (₹)</label>
+              <input id="res-trf-amt" type="number" min="1" placeholder="e.g. 200" class="w-full px-3 py-2 rounded-xl bg-[var(--bg-subtle)] text-sm font-semibold tabular-nums" />
+            </div>
+          </div>
+        `,
+        onConfirm: async () => {
+          const from = document.getElementById('res-trf-from').value;
+          const to = document.getElementById('res-trf-to').value;
+          const amt = Math.round(Number(document.getElementById('res-trf-amt').value) || 0);
+          if (from === to) { showToast('Select two different accounts', 'error'); return false; }
+          if (amt <= 0) { showToast('Please enter a valid amount', 'error'); return false; }
+          const avail = Number(pot.balances?.[from] || 0);
+          if (amt > avail) { showToast(`Only ${formatINR(avail)} reserved in ${from}`, 'error'); return false; }
+
+          const updatedPots = getReservedPots().map(p => ({ ...p, balances: { ...(p.balances || { SBI: 0, Slice: 0, FamPay: 0, Cash: 0 }) } }));
+          const targetPot = updatedPots.find(p => p.id === potId);
+          targetPot.balances[from] -= amt;
+          targetPot.balances[to] = (Number(targetPot.balances[to]) || 0) + amt;
+          await saveSetting('reservedPots', updatedPots);
+
+          let trfCat = `${from} to ${to}`;
+          let onlineAccount = null;
+          let paymentMethod = 'UPI';
+          if (from === 'Cash') { trfCat = 'Cash to Online'; onlineAccount = to; paymentMethod = 'Cash'; }
+          else if (to === 'Cash') { trfCat = 'Online to Cash'; onlineAccount = from; }
+
+          const tx = {
+            id: uid(),
+            title: `${pot.name}: ${from} to ${to}`,
+            amount: amt,
+            type: 'transfer',
+            category: trfCat,
+            date: todayISO(),
+            paymentMethod,
+            onlineAccount,
+            notes: `Reserved (${pot.name})`,
+            isUnnecessary: false,
+            needWant: null,
+            createdAt: Date.now()
+          };
+          state.transactions.push(tx);
+          await dbPut('transactions', tx);
+          showToast(`${formatINR(amt)} moved from ${from} to ${to} in ${pot.name}`);
+          renderApp();
+        }
+      });
+    };
+
+    window.openReservedPayModal = function(potId) {
+      const pots = getReservedPots();
+      const pot = pots.find(p => p.id === potId);
+      if (!pot) return;
+      const accounts = ['SBI', 'Slice', 'FamPay', 'Cash'];
+      const expCats = getCategoriesForType('expense');
+      const emiCats = getCategoriesForType('emi');
+      const allCats = Array.from(new Set([pot.name, ...emiCats, ...expCats]));
+      openConfirmDialog({
+        title: `Pay / Spend · ${pot.name}`,
+        message: 'Record payment from reserved funds into Expenses or EMI:',
+        confirmText: 'Record Payment',
+        confirmClass: 'bg-emerald-600 text-white',
+        extraHTML: `
+          <div class="space-y-3">
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="block text-[11px] font-semibold text-[var(--text-secondary)] mb-1">Pay As</label>
+                <select id="res-pay-type" class="w-full px-3 py-2 rounded-xl bg-[var(--bg-subtle)] text-xs font-semibold">
+                  <option value="${pot.name.toLowerCase().includes('emi') ? 'emi' : 'expense'}" selected>${pot.name.toLowerCase().includes('emi') ? 'EMI' : 'Expense'}</option>
+                  <option value="${pot.name.toLowerCase().includes('emi') ? 'expense' : 'emi'}">${pot.name.toLowerCase().includes('emi') ? 'Expense' : 'EMI'}</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-[11px] font-semibold text-[var(--text-secondary)] mb-1">Need / Want</label>
+                <select id="res-pay-nw" class="w-full px-3 py-2 rounded-xl bg-[var(--bg-subtle)] text-xs font-semibold">
+                  <option value="need">Need</option>
+                  <option value="want">Want</option>
+                </select>
+              </div>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="block text-[11px] font-semibold text-[var(--text-secondary)] mb-1">Category</label>
+                <select id="res-pay-cat" class="w-full px-3 py-2 rounded-xl bg-[var(--bg-subtle)] text-xs font-semibold">
+                  ${allCats.map(c => `<option value="${escapeHTML(c)}">${escapeHTML(c)}</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label class="block text-[11px] font-semibold text-[var(--text-secondary)] mb-1">From Account</label>
+                <select id="res-pay-acc" class="w-full px-3 py-2 rounded-xl bg-[var(--bg-subtle)] text-xs font-semibold">
+                  ${accounts.map(a => `<option value="${a}">${a} (${formatINR(pot.balances?.[a] || 0)})</option>`).join('')}
+                </select>
+              </div>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="block text-[11px] font-semibold text-[var(--text-secondary)] mb-1">Amount (₹)</label>
+                <input id="res-pay-amt" type="number" min="1" placeholder="e.g. 500" class="w-full px-3 py-2 rounded-xl bg-[var(--bg-subtle)] text-sm font-semibold tabular-nums" />
+              </div>
+              <div>
+                <label class="block text-[11px] font-semibold text-[var(--text-secondary)] mb-1">Title (optional)</label>
+                <input id="res-pay-title" type="text" placeholder="e.g. ${escapeHTML(pot.name)} payment" class="w-full px-3 py-2 rounded-xl bg-[var(--bg-subtle)] text-xs" />
+              </div>
+            </div>
+          </div>
+        `,
+        onConfirm: async () => {
+          const payType = document.getElementById('res-pay-type').value;
+          const nw = document.getElementById('res-pay-nw').value;
+          const cat = document.getElementById('res-pay-cat').value;
+          const acc = document.getElementById('res-pay-acc').value;
+          const amt = Math.round(Number(document.getElementById('res-pay-amt').value) || 0);
+          const customTitle = (document.getElementById('res-pay-title').value || '').trim();
+          if (amt <= 0) { showToast('Please enter a valid amount', 'error'); return false; }
+          const avail = Number(pot.balances?.[acc] || 0);
+          if (amt > avail) { showToast(`Only ${formatINR(avail)} reserved in ${acc}`, 'error'); return false; }
+
+          const updatedPots = getReservedPots().map(p => ({ ...p, balances: { ...(p.balances || { SBI: 0, Slice: 0, FamPay: 0, Cash: 0 }) } }));
+          const targetPot = updatedPots.find(p => p.id === potId);
+          targetPot.balances[acc] -= amt;
+          await saveSetting('reservedPots', updatedPots);
+
+          const releaseTx = {
+            id: uid(),
+            title: `Released from ${pot.name}`,
+            amount: amt,
+            type: 'reserved_release',
+            category: pot.name,
+            date: todayISO(),
+            paymentMethod: acc === 'Cash' ? 'Cash' : 'UPI',
+            onlineAccount: acc === 'Cash' ? null : acc,
+            notes: '',
+            isUnnecessary: false,
+            needWant: null,
+            createdAt: Date.now()
+          };
+          const spendTx = {
+            id: uid(),
+            title: customTitle || `${pot.name} Payment`,
+            amount: amt,
+            type: payType,
+            category: cat,
+            date: todayISO(),
+            paymentMethod: acc === 'Cash' ? 'Cash' : 'UPI',
+            onlineAccount: acc === 'Cash' ? null : acc,
+            notes: `Paid from Reserved (${pot.name})`,
+            isUnnecessary: nw === 'want',
+            needWant: nw,
+            createdAt: Date.now() + 1
+          };
+          state.transactions.push(releaseTx, spendTx);
+          await dbPut('transactions', releaseTx);
+          await dbPut('transactions', spendTx);
+          if (acc === 'FamPay') await adjustFamPayPocketsForTx(null, spendTx);
+          showToast(`${formatINR(amt)} paid from ${pot.name} as ${payType === 'emi' ? 'EMI' : 'Expense'}`);
+          renderApp();
+        }
+      });
+    };
+
+    window.openReservedReturnModal = function(potId) {
+      const pots = getReservedPots();
+      const pot = pots.find(p => p.id === potId);
+      if (!pot) return;
+      const accounts = ['SBI', 'Slice', 'FamPay', 'Cash'];
+      openConfirmDialog({
+        title: `Return Funds · ${pot.name}`,
+        message: 'Return unused reserved funds back to Available Balance:',
+        confirmText: 'Return to Balance',
+        confirmClass: 'bg-amber-600 text-white',
+        extraHTML: `
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="block text-[11px] font-semibold text-[var(--text-secondary)] mb-1">From Account</label>
+              <select id="res-ret-acc" class="w-full px-3 py-2 rounded-xl bg-[var(--bg-subtle)] text-xs font-semibold">
+                ${accounts.map(a => `<option value="${a}">${a} (${formatINR(pot.balances?.[a] || 0)})</option>`).join('')}
+              </select>
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-[var(--text-secondary)] mb-1">Amount (₹)</label>
+              <input id="res-ret-amt" type="number" min="1" placeholder="e.g. 100" class="w-full px-3 py-2 rounded-xl bg-[var(--bg-subtle)] text-sm font-semibold tabular-nums" />
+            </div>
+          </div>
+        `,
+        onConfirm: async () => {
+          const acc = document.getElementById('res-ret-acc').value;
+          const amt = Math.round(Number(document.getElementById('res-ret-amt').value) || 0);
+          if (amt <= 0) { showToast('Please enter a valid amount', 'error'); return false; }
+          const avail = Number(pot.balances?.[acc] || 0);
+          if (amt > avail) { showToast(`Only ${formatINR(avail)} reserved in ${acc}`, 'error'); return false; }
+
+          const updatedPots = getReservedPots().map(p => ({ ...p, balances: { ...(p.balances || { SBI: 0, Slice: 0, FamPay: 0, Cash: 0 }) } }));
+          const targetPot = updatedPots.find(p => p.id === potId);
+          targetPot.balances[acc] -= amt;
+          await saveSetting('reservedPots', updatedPots);
+
+          const releaseTx = {
+            id: uid(),
+            title: `Returned from ${pot.name}`,
+            amount: amt,
+            type: 'reserved_release',
+            category: pot.name,
+            date: todayISO(),
+            paymentMethod: acc === 'Cash' ? 'Cash' : 'UPI',
+            onlineAccount: acc === 'Cash' ? null : acc,
+            notes: 'Returned to Available Balance',
+            isUnnecessary: false,
+            needWant: null,
+            createdAt: Date.now()
+          };
+          state.transactions.push(releaseTx);
+          await dbPut('transactions', releaseTx);
+          showToast(`${formatINR(amt)} returned to Available Balance`);
+          renderApp();
+        }
+      });
     };
 
     function renderItemFinder(container) {
