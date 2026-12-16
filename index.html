@@ -299,9 +299,10 @@
         <!-- Online Account (SBI / Slice) -->
         <div id="tx-account-wrap" class="space-y-1.5">
           <label class="block text-xs font-medium text-[var(--text-secondary)]">Online Account (Kis account se / me)</label>
-          <div class="grid grid-cols-2 gap-2">
+          <div class="grid grid-cols-3 gap-2">
             <button type="button" data-acc="SBI" class="tx-acc-btn min-h-[42px] py-2 px-3 rounded-xl text-xs font-medium border transition-all">SBI</button>
             <button type="button" data-acc="Slice" class="tx-acc-btn min-h-[42px] py-2 px-3 rounded-xl text-xs font-medium border transition-all">Slice</button>
+            <button type="button" data-acc="FamPay" class="tx-acc-btn min-h-[42px] py-2 px-3 rounded-xl text-xs font-medium border transition-all">FamPay</button>
           </div>
           <input id="tx-online-account" type="hidden" value="SBI" />
         </div>
@@ -365,7 +366,7 @@
       investment: ['SIP', 'Mutual Funds', 'ETF', 'Stocks', 'Gold', 'Silver', 'Other'],
       emi: ['Home Loan', 'Car Loan', 'Electronics EMI', 'Education Loan', 'Personal Loan', 'Other'],
       savings: ['Emergency Fund', 'Laptop', 'Phone', 'Travel', 'Education', 'General Savings', 'Other'],
-      transfer: ['SBI to Slice', 'Slice to SBI', 'Cash to Online', 'Online to Cash', 'Cash to Coins', 'Coins to Cash', 'Online to Coins', 'Coins to Online'],
+      transfer: ['SBI to Slice', 'Slice to SBI', 'SBI to FamPay', 'FamPay to SBI', 'Slice to FamPay', 'FamPay to Slice', 'Cash to Online', 'Online to Cash', 'Cash to Coins', 'Coins to Cash', 'Online to Coins', 'Coins to Online'],
       refund: ['Shopping Refund', 'Food & Dining Refund', 'Travel Refund', 'Bills & Utilities Refund', 'Electronics Refund', 'Kitchen Recovery', 'Advance Recovery', 'General Refund', 'Other Refund'],
       advance: ['Kitchen Advance', 'Friends / Family', 'Office / Work Expense', 'Shared / Split Bill', 'Other Recoverable']
     };
@@ -439,6 +440,7 @@
         countSavingsAsExpense: false,
         noSpendMonthlyTarget: 15,
         rule503020: { need: 50, invest: 30, want: 20, baseBudget: 3000, mode: 'available' },
+        fampayPockets: { need: 0, want: 0, activeTab: 'need' },
         customCategories: { expense: [], income: [], investment: [], emi: [], savings: [] },
         onboardingDismissed: false
       },
@@ -667,7 +669,7 @@
           else if (t.category === 'Coins to Cash') { coinsOut += amt; cashIn += amt; }
           else if (t.category === 'Online to Coins') { onlineOut += amt; coinsIn += amt; }
           else if (t.category === 'Coins to Online') { coinsOut += amt; onlineIn += amt; onlineOtherIn += amt; }
-          else if (t.category === 'SBI to Slice' || t.category === 'Slice to SBI' || /^(sbi\s*to\s*slice|slice\s*to\s*sbi)$/i.test((t.title||'').trim())) { /* internal online transfer */ }
+          else if (['SBI to Slice', 'Slice to SBI', 'SBI to FamPay', 'FamPay to SBI', 'Slice to FamPay', 'FamPay to Slice'].includes(t.category) || /^((sbi|slice|fampay)\s*to\s*(sbi|slice|fampay))$/i.test((t.title||'').trim())) { /* internal online transfer */ }
           else { onlineOut += amt; cashIn += amt; }
         } else if (t.type === 'savings_withdraw') {
           if (isCash) cashIn += amt; else if (isCoins) coinsIn += amt; else { onlineIn += amt; onlineOtherIn += amt; }
@@ -747,7 +749,9 @@
 
     function getAllTimeCashOnline() {
       let cashIn = 0, cashOut = 0, coinsIn = 0, coinsOut = 0, onlineIn = 0, onlineOut = 0;
-      let sbiIn = 0, sbiOut = 0, sliceIn = 0, sliceOut = 0;
+      let sbiIn = 0, sbiOut = 0, sliceIn = 0, sliceOut = 0, fampayIn = 0, fampayOut = 0;
+      const addAccIn = (a, v) => { if (a === 'SBI') sbiIn += v; else if (a === 'Slice') sliceIn += v; else if (a === 'FamPay') fampayIn += v; };
+      const addAccOut = (a, v) => { if (a === 'SBI') sbiOut += v; else if (a === 'Slice') sliceOut += v; else if (a === 'FamPay') fampayOut += v; };
       state.transactions.forEach(t => {
         const amt = Number(t.amount) || 0;
         const isCash = t.paymentMethod === 'Cash';
@@ -756,46 +760,41 @@
         if (t.type === 'transfer') {
           if (t.category === 'SBI to Slice') { sbiOut += amt; sliceIn += amt; }
           else if (t.category === 'Slice to SBI') { sliceOut += amt; sbiIn += amt; }
+          else if (t.category === 'SBI to FamPay') { sbiOut += amt; fampayIn += amt; }
+          else if (t.category === 'FamPay to SBI') { fampayOut += amt; sbiIn += amt; }
+          else if (t.category === 'Slice to FamPay') { sliceOut += amt; fampayIn += amt; }
+          else if (t.category === 'FamPay to Slice') { fampayOut += amt; sliceIn += amt; }
           else if (t.category === 'Cash to Online') {
-            cashOut += amt; onlineIn += amt;
-            if (acc === 'SBI') sbiIn += amt; else if (acc === 'Slice') sliceIn += amt;
+            cashOut += amt; onlineIn += amt; addAccIn(acc, amt);
           }
           else if (t.category === 'Online to Cash') {
-            onlineOut += amt; cashIn += amt;
-            if (acc === 'SBI') sbiOut += amt; else if (acc === 'Slice') sliceOut += amt;
+            onlineOut += amt; cashIn += amt; addAccOut(acc, amt);
           }
           else if (t.category === 'Cash to Coins') { cashOut += amt; coinsIn += amt; }
           else if (t.category === 'Coins to Cash') { coinsOut += amt; cashIn += amt; }
           else if (t.category === 'Online to Coins') {
-            onlineOut += amt; coinsIn += amt;
-            if (acc === 'SBI') sbiOut += amt; else if (acc === 'Slice') sliceOut += amt;
+            onlineOut += amt; coinsIn += amt; addAccOut(acc, amt);
           }
           else if (t.category === 'Coins to Online') {
-            coinsOut += amt; onlineIn += amt;
-            if (acc === 'SBI') sbiIn += amt; else if (acc === 'Slice') sliceIn += amt;
+            coinsOut += amt; onlineIn += amt; addAccIn(acc, amt);
           }
           else { onlineOut += amt; cashIn += amt; }
         } else if (t.type === 'income' || t.type === 'refund' || t.type === 'refund_in' || t.type === 'savings_withdraw') {
           if (isCash) cashIn += amt;
           else if (isCoins) coinsIn += amt;
-          else {
-            onlineIn += amt;
-            if (acc === 'SBI') sbiIn += amt; else if (acc === 'Slice') sliceIn += amt;
-          }
+          else { onlineIn += amt; addAccIn(acc, amt); }
         } else {
           if (isCash) cashOut += amt;
           else if (isCoins) coinsOut += amt;
-          else {
-            onlineOut += amt;
-            if (acc === 'SBI') sbiOut += amt; else if (acc === 'Slice') sliceOut += amt;
-          }
+          else { onlineOut += amt; addAccOut(acc, amt); }
         }
       });
       const onlineNet = onlineIn - onlineOut;
       const sbiNet = sbiIn - sbiOut;
       const sliceNet = sliceIn - sliceOut;
-      const unassignedOnlineNet = onlineNet - sbiNet - sliceNet;
-      return { cashIn, cashOut, cashNet: cashIn - cashOut, coinsIn, coinsOut, coinsNet: coinsIn - coinsOut, onlineIn, onlineOut, onlineNet, sbiNet, sliceNet, unassignedOnlineNet };
+      const fampayNet = fampayIn - fampayOut;
+      const unassignedOnlineNet = onlineNet - sbiNet - sliceNet - fampayNet;
+      return { cashIn, cashOut, cashNet: cashIn - cashOut, coinsIn, coinsOut, coinsNet: coinsIn - coinsOut, onlineIn, onlineOut, onlineNet, sbiNet, sliceNet, fampayNet, unassignedOnlineNet };
     }
 
     function getDailySpendingStats(ym) {
@@ -878,53 +877,41 @@
         if (cc !== 0) return cc;
         return (a.id || '').localeCompare(b.id || '');
       });
-      let cashBal = 0, coinsBal = 0, onlineBal = 0, sbiBal = 0, sliceBal = 0;
+      let cashBal = 0, coinsBal = 0, onlineBal = 0, sbiBal = 0, sliceBal = 0, fampayBal = 0;
       const map = {};
       sorted.forEach(t => {
         const amt = Number(t.amount) || 0;
         const isCash = t.paymentMethod === 'Cash';
         const isCoins = t.paymentMethod === 'Coins';
         const acc = t.onlineAccount;
-        const mode = isCash ? 'Cash' : isCoins ? 'Coins' : (acc === 'SBI' ? 'SBI' : acc === 'Slice' ? 'Slice' : 'Online');
+        const mode = isCash ? 'Cash' : isCoins ? 'Coins' : (acc === 'SBI' ? 'SBI' : acc === 'Slice' ? 'Slice' : acc === 'FamPay' ? 'FamPay' : 'Online');
+        const adjAcc = (a, delta) => { if (a === 'SBI') sbiBal += delta; else if (a === 'Slice') sliceBal += delta; else if (a === 'FamPay') fampayBal += delta; };
+        const getAfter = () => isCash ? cashBal : isCoins ? coinsBal : (acc === 'SBI' ? sbiBal : acc === 'Slice' ? sliceBal : acc === 'FamPay' ? fampayBal : onlineBal);
         if (t.type === 'transfer') {
           if (t.category === 'SBI to Slice') { sbiBal -= amt; sliceBal += amt; }
           else if (t.category === 'Slice to SBI') { sliceBal -= amt; sbiBal += amt; }
-          else if (t.category === 'Cash to Online') {
-            cashBal -= amt; onlineBal += amt;
-            if (acc === 'SBI') sbiBal += amt; else if (acc === 'Slice') sliceBal += amt;
-          }
-          else if (t.category === 'Online to Cash') {
-            onlineBal -= amt; cashBal += amt;
-            if (acc === 'SBI') sbiBal -= amt; else if (acc === 'Slice') sliceBal -= amt;
-          }
+          else if (t.category === 'SBI to FamPay') { sbiBal -= amt; fampayBal += amt; }
+          else if (t.category === 'FamPay to SBI') { fampayBal -= amt; sbiBal += amt; }
+          else if (t.category === 'Slice to FamPay') { sliceBal -= amt; fampayBal += amt; }
+          else if (t.category === 'FamPay to Slice') { fampayBal -= amt; sliceBal += amt; }
+          else if (t.category === 'Cash to Online') { cashBal -= amt; onlineBal += amt; adjAcc(acc, amt); }
+          else if (t.category === 'Online to Cash') { onlineBal -= amt; cashBal += amt; adjAcc(acc, -amt); }
           else if (t.category === 'Cash to Coins') { cashBal -= amt; coinsBal += amt; }
           else if (t.category === 'Coins to Cash') { coinsBal -= amt; cashBal += amt; }
-          else if (t.category === 'Online to Coins') {
-            onlineBal -= amt; coinsBal += amt;
-            if (acc === 'SBI') sbiBal -= amt; else if (acc === 'Slice') sliceBal -= amt;
-          }
-          else if (t.category === 'Coins to Online') {
-            coinsBal -= amt; onlineBal += amt;
-            if (acc === 'SBI') sbiBal += amt; else if (acc === 'Slice') sliceBal += amt;
-          }
+          else if (t.category === 'Online to Coins') { onlineBal -= amt; coinsBal += amt; adjAcc(acc, -amt); }
+          else if (t.category === 'Coins to Online') { coinsBal -= amt; onlineBal += amt; adjAcc(acc, amt); }
           else { onlineBal -= amt; cashBal += amt; }
-          map[t.id] = { isTransfer: true, cat: t.category, cashAfter: cashBal, coinsAfter: coinsBal, onlineAfter: onlineBal, sbiAfter: sbiBal, sliceAfter: sliceBal };
+          map[t.id] = { isTransfer: true, cat: t.category, cashAfter: cashBal, coinsAfter: coinsBal, onlineAfter: onlineBal, sbiAfter: sbiBal, sliceAfter: sliceBal, fampayAfter: fampayBal };
         } else if (t.type === 'income' || t.type === 'refund' || t.type === 'refund_in' || t.type === 'savings_withdraw') {
           if (isCash) cashBal += amt;
           else if (isCoins) coinsBal += amt;
-          else {
-            onlineBal += amt;
-            if (acc === 'SBI') sbiBal += amt; else if (acc === 'Slice') sliceBal += amt;
-          }
-          map[t.id] = { isTransfer: false, mode, after: isCash ? cashBal : isCoins ? coinsBal : (acc === 'SBI' ? sbiBal : acc === 'Slice' ? sliceBal : onlineBal) };
+          else { onlineBal += amt; adjAcc(acc, amt); }
+          map[t.id] = { isTransfer: false, mode, after: getAfter() };
         } else {
           if (isCash) cashBal -= amt;
           else if (isCoins) coinsBal -= amt;
-          else {
-            onlineBal -= amt;
-            if (acc === 'SBI') sbiBal -= amt; else if (acc === 'Slice') sliceBal -= amt;
-          }
-          map[t.id] = { isTransfer: false, mode, after: isCash ? cashBal : isCoins ? coinsBal : (acc === 'SBI' ? sbiBal : acc === 'Slice' ? sliceBal : onlineBal) };
+          else { onlineBal -= amt; adjAcc(acc, -amt); }
+          map[t.id] = { isTransfer: false, mode, after: getAfter() };
         }
       });
       return map;
@@ -936,6 +923,12 @@
       if (info.isTransfer) {
         if (info.cat === 'SBI to Slice' || info.cat === 'Slice to SBI') {
           return `SBI: ${formatINR(info.sbiAfter)} · Slice: ${formatINR(info.sliceAfter)}`;
+        }
+        if (info.cat === 'SBI to FamPay' || info.cat === 'FamPay to SBI') {
+          return `SBI: ${formatINR(info.sbiAfter)} · FamPay: ${formatINR(info.fampayAfter)}`;
+        }
+        if (info.cat === 'Slice to FamPay' || info.cat === 'FamPay to Slice') {
+          return `Slice: ${formatINR(info.sliceAfter)} · FamPay: ${formatINR(info.fampayAfter)}`;
         }
         if ((info.cat || '').includes('Coins')) {
           return `Cash: ${formatINR(info.cashAfter)} · Coins: ${formatINR(info.coinsAfter)} · Online: ${formatINR(info.onlineAfter)}`;
@@ -1638,6 +1631,31 @@
                   <span class="text-sm font-bold tabular-nums ${allCashOnline.sliceNet > 50 ? 'text-[var(--text-primary)]' : 'text-red-500'}">${formatINR(allCashOnline.sliceNet)}</span>
                 </button>
               </div>
+              ${(() => {
+                const fp = state.settings.fampayPockets || { need: 0, want: 0, activeTab: 'need' };
+                const fpTab = fp.activeTab || 'need';
+                return `
+                  <div class="p-2.5 rounded-xl bg-[var(--bg-subtle)] space-y-2">
+                    <div class="flex items-center justify-between gap-2">
+                      <button type="button" onclick="state.txFilters.method='online_all';state.txFilters.account='FamPay';state.activeTab='transactions';renderApp()" class="text-left hover:opacity-80">
+                        <span class="text-[10px] font-semibold text-amber-500">FamPay (Small Payments) →</span>
+                        <div class="text-sm font-bold tabular-nums text-[var(--text-primary)]">${formatINR(allCashOnline.fampayNet)}</div>
+                      </button>
+                      <button type="button" onclick="openFamPayPocketsModal()" class="px-2 py-1 rounded-lg bg-[var(--bg-card)] hover:bg-amber-500/15 text-[10px] font-semibold text-amber-500 shrink-0">Edit Need/Want</button>
+                    </div>
+                    <div class="grid grid-cols-2 gap-1.5 p-1 rounded-lg bg-[var(--bg-card)]">
+                      <button type="button" onclick="setFamPayTab('need')" class="py-1.5 px-2 rounded-md text-[11px] font-semibold transition-all flex items-center justify-between ${fpTab === 'need' ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' : 'text-[var(--text-secondary)]'}">
+                        <span>Need</span>
+                        <span class="tabular-nums font-bold">${formatINR(fp.need || 0)}</span>
+                      </button>
+                      <button type="button" onclick="setFamPayTab('want')" class="py-1.5 px-2 rounded-md text-[11px] font-semibold transition-all flex items-center justify-between ${fpTab === 'want' ? 'bg-amber-500/15 text-amber-500' : 'text-[var(--text-secondary)]'}">
+                        <span>Want</span>
+                        <span class="tabular-nums font-bold">${formatINR(fp.want || 0)}</span>
+                      </button>
+                    </div>
+                  </div>
+                `;
+              })()}
               ${allCashOnline.unassignedOnlineNet !== 0 ? `
                 <div class="flex items-center justify-between gap-2 pt-1">
                   <button type="button" onclick="state.txFilters.method='online_all';state.txFilters.account='unassigned';state.activeTab='transactions';renderApp()" class="text-[10px] text-[var(--text-secondary)] hover:underline text-left">Old untagged online: ${formatINR(allCashOnline.unassignedOnlineNet)}</button>
@@ -1951,7 +1969,8 @@
         if (f.method === 'online_all' && (t.paymentMethod === 'Cash' || t.paymentMethod === 'Coins')) return false;
         else if (f.method !== 'all' && f.method !== 'online_all' && t.paymentMethod !== f.method) return false;
         if (f.account === 'SBI' && t.onlineAccount !== 'SBI' && !(t.type === 'transfer' && (t.category === 'SBI to Slice' || t.category === 'Slice to SBI'))) return false;
-        if (f.account === 'Slice' && t.onlineAccount !== 'Slice' && !(t.type === 'transfer' && (t.category === 'SBI to Slice' || t.category === 'Slice to SBI'))) return false;
+        if (f.account === 'Slice' && t.onlineAccount !== 'Slice' && !(t.type === 'transfer' && (t.category === 'SBI to Slice' || t.category === 'Slice to SBI' || t.category === 'Slice to FamPay' || t.category === 'FamPay to Slice'))) return false;
+        if (f.account === 'FamPay' && t.onlineAccount !== 'FamPay' && !(t.type === 'transfer' && (t.category === 'SBI to FamPay' || t.category === 'FamPay to SBI' || t.category === 'Slice to FamPay' || t.category === 'FamPay to Slice'))) return false;
         if (f.account === 'unassigned' && (t.paymentMethod === 'Cash' || t.paymentMethod === 'Coins' || t.onlineAccount || (t.type === 'transfer' && (t.category === 'SBI to Slice' || t.category === 'Slice to SBI')))) return false;
         if (f.needWant === 'need' && ((t.type !== 'expense' && t.type !== 'emi') || t.needWant === 'want' || (!t.needWant && t.isUnnecessary))) return false;
         if (f.needWant === 'want' && ((t.type !== 'expense' && t.type !== 'emi') || (t.needWant !== 'want' && !t.isUnnecessary))) return false;
@@ -2036,6 +2055,7 @@
                   <option value="all">All Accounts</option>
                   <option value="SBI" ${f.account==='SBI'?'selected':''}>SBI</option>
                   <option value="Slice" ${f.account==='Slice'?'selected':''}>Slice</option>
+                  <option value="FamPay" ${f.account==='FamPay'?'selected':''}>FamPay</option>
                   <option value="unassigned" ${f.account==='unassigned'?'selected':''}>Untagged Online</option>
                 </select>
                 <select id="f-needwant" class="px-2.5 py-1.5 rounded-lg bg-[var(--bg-subtle)] text-xs focus:outline-none">
@@ -2102,7 +2122,7 @@
                         </td>
                         <td class="py-3 px-4 text-xs">${escapeHTML(t.category)} ${(t.type === 'expense' || (t.type === 'emi' && (t.needWant || t.isUnnecessary !== undefined))) ? ((t.needWant === 'want' || t.isUnnecessary) ? '<span class="ml-1 px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-500 text-[10px] font-semibold">Want</span>' : '<span class="ml-1 px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[10px] font-semibold">Need</span>') : ''}</td>
                         <td class="py-3 px-4 text-xs capitalize">${t.type}</td>
-                        <td class="py-3 px-4 text-xs text-[var(--text-secondary)]">${escapeHTML(t.paymentMethod)}${t.onlineAccount ? ` <span class="ml-1 px-1.5 py-0.5 rounded ${t.onlineAccount==='SBI'?'bg-blue-500/15 text-blue-500':'bg-purple-500/15 text-purple-500'} text-[10px] font-semibold">${escapeHTML(t.onlineAccount)}</span>` : ''}</td>
+                        <td class="py-3 px-4 text-xs text-[var(--text-secondary)]">${escapeHTML(t.paymentMethod)}${t.onlineAccount ? ` <span class="ml-1 px-1.5 py-0.5 rounded ${t.onlineAccount==='SBI'?'bg-blue-500/15 text-blue-500':t.onlineAccount==='FamPay'?'bg-amber-500/15 text-amber-500':'bg-purple-500/15 text-purple-500'} text-[10px] font-semibold">${escapeHTML(t.onlineAccount)}</span>` : ''}</td>
                         <td class="py-3 px-4 text-right tabular-nums">
                           <div class="font-semibold ${color}">${(t.type === 'income' || t.type === 'refund' || t.type === 'refund_in' || t.type === 'savings_withdraw') ? '+' : t.type === 'transfer' ? '⇄ ' : '-'}${formatINR(t.amount)}</div>
                           <div class="text-[10px] text-[var(--text-secondary)] mt-0.5">${formatTxBalAfter(t, balMap)}</div>
@@ -2124,7 +2144,7 @@
                 <div class="mf-card p-4 flex items-center justify-between gap-3">
                   <div class="min-w-0">
                     <div class="font-medium text-sm truncate">${escapeHTML(t.title)}</div>
-                    <div class="text-xs text-[var(--text-secondary)] mt-0.5">${escapeHTML(t.category)} · ${escapeHTML(t.paymentMethod)}${t.onlineAccount ? ` <span class="px-1.5 py-0.5 rounded ${t.onlineAccount==='SBI'?'bg-blue-500/15 text-blue-500':'bg-purple-500/15 text-purple-500'} text-[10px] font-semibold">${escapeHTML(t.onlineAccount)}</span>` : ''} · ${t.date} ${(t.type === 'expense' || (t.type === 'emi' && (t.needWant || t.isUnnecessary !== undefined))) ? ((t.needWant === 'want' || t.isUnnecessary) ? '<span class="ml-1 px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-500 text-[10px] font-semibold">Want</span>' : '<span class="ml-1 px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[10px] font-semibold">Need</span>') : ''}</div>
+                    <div class="text-xs text-[var(--text-secondary)] mt-0.5">${escapeHTML(t.category)} · ${escapeHTML(t.paymentMethod)}${t.onlineAccount ? ` <span class="px-1.5 py-0.5 rounded ${t.onlineAccount==='SBI'?'bg-blue-500/15 text-blue-500':t.onlineAccount==='FamPay'?'bg-amber-500/15 text-amber-500':'bg-purple-500/15 text-purple-500'} text-[10px] font-semibold">${escapeHTML(t.onlineAccount)}</span>` : ''} · ${t.date} ${(t.type === 'expense' || (t.type === 'emi' && (t.needWant || t.isUnnecessary !== undefined))) ? ((t.needWant === 'want' || t.isUnnecessary) ? '<span class="ml-1 px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-500 text-[10px] font-semibold">Want</span>' : '<span class="ml-1 px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[10px] font-semibold">Need</span>') : ''}</div>
                   </div>
                   <div class="flex flex-col items-end gap-1 shrink-0">
                     <span class="text-sm font-semibold tabular-nums ${(t.type === 'income' || t.type === 'refund' || t.type === 'refund_in' || t.type === 'savings_withdraw') ? 'text-emerald-600' : t.type === 'advance' ? 'text-purple-500' : t.type === 'transfer' ? 'text-sky-500' : 'text-red-500'}">${(t.type === 'income' || t.type === 'refund' || t.type === 'refund_in' || t.type === 'savings_withdraw') ? '+' : t.type === 'transfer' ? '⇄ ' : '-'}${formatINR(t.amount)}</span>
@@ -3908,7 +3928,9 @@
         const active = val === acc;
         const activeCls = val === 'Slice'
           ? 'bg-purple-600 text-white border-purple-600'
-          : 'bg-blue-600 text-white border-blue-600';
+          : val === 'FamPay'
+            ? 'bg-amber-600 text-white border-amber-600'
+            : 'bg-blue-600 text-white border-blue-600';
         btn.className = `tx-acc-btn min-h-[42px] py-2 px-3 rounded-xl text-xs font-medium border transition-all ${active ? activeCls : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'}`;
       });
     }
@@ -3916,7 +3938,7 @@
     function toggleAccountVisibility() {
       const m = document.getElementById('tx-method').value;
       const cat = document.getElementById('tx-category').value;
-      const isDirectAccTransfer = modalTxType === 'transfer' && (cat === 'SBI to Slice' || cat === 'Slice to SBI');
+      const isDirectAccTransfer = modalTxType === 'transfer' && ['SBI to Slice', 'Slice to SBI', 'SBI to FamPay', 'FamPay to SBI', 'Slice to FamPay', 'FamPay to Slice'].includes(cat);
       const isPhysicalOnly = (modalTxType !== 'transfer' && (m === 'Cash' || m === 'Coins')) || (modalTxType === 'transfer' && (cat === 'Cash to Coins' || cat === 'Coins to Cash'));
       document.getElementById('tx-account-wrap').classList.toggle('hidden', isDirectAccTransfer || isPhysicalOnly);
     }
@@ -4085,6 +4107,53 @@
       renderApp();
     };
 
+    window.setFamPayTab = async function(tab) {
+      const fp = state.settings.fampayPockets || { need: 0, want: 0, activeTab: 'need' };
+      await saveSetting('fampayPockets', { ...fp, activeTab: tab });
+      renderApp();
+    };
+
+    window.openFamPayPocketsModal = function() {
+      const fp = state.settings.fampayPockets || { need: 0, want: 0, activeTab: 'need' };
+      const fpBal = Math.round(getAllTimeCashOnline().fampayNet || 0);
+      openConfirmDialog({
+        title: 'FamPay Need / Want Split',
+        message: `FamPay Balance: ${formatINR(fpBal)} · Likhein ki Need aur Want ke liye kitne paise hain:`,
+        confirmText: 'Save',
+        confirmClass: 'bg-amber-600 text-white',
+        extraHTML: `
+          <div class="space-y-3">
+            <div>
+              <label class="block text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold mb-1">Need me kitne paise (₹)</label>
+              <input id="fp-need" type="number" min="0" value="${Number(fp.need) || 0}" class="w-full px-3 py-2 rounded-xl bg-[var(--bg-subtle)] text-sm font-semibold tabular-nums" />
+            </div>
+            <div>
+              <label class="block text-[11px] text-amber-500 font-semibold mb-1">Want me kitne paise (₹)</label>
+              <input id="fp-want" type="number" min="0" value="${Number(fp.want) || 0}" class="w-full px-3 py-2 rounded-xl bg-[var(--bg-subtle)] text-sm font-semibold tabular-nums" />
+            </div>
+            <div class="text-[11px] text-[var(--text-secondary)] tabular-nums" id="fp-sum-info">
+              Total: ${formatINR((Number(fp.need)||0) + (Number(fp.want)||0))}
+            </div>
+          </div>
+        `,
+        onConfirm: async () => {
+          const need = Math.max(0, Math.round(Number(document.getElementById('fp-need').value) || 0));
+          const want = Math.max(0, Math.round(Number(document.getElementById('fp-want').value) || 0));
+          await saveSetting('fampayPockets', { ...fp, need, want });
+          showToast('FamPay Need / Want updated');
+          renderApp();
+        }
+      });
+      ['fp-need', 'fp-want'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.addEventListener('input', () => {
+          const tot = (Number(document.getElementById('fp-need').value)||0) + (Number(document.getElementById('fp-want').value)||0);
+          const info = document.getElementById('fp-sum-info');
+          if (info) info.textContent = `Total: ${formatINR(tot)} (FamPay Balance: ${formatINR(fpBal)})`;
+        });
+      });
+    };
+
     window.openSavingsCategoryPanel = function(scope = 'auto') {
       const ym = state.selectedMonth;
       const monthSavTxs = state.transactions.filter(t => (t.type === 'savings' || t.type === 'savings_withdraw') && (t.date || '').startsWith(ym));
@@ -4166,6 +4235,7 @@
                 <select id="sw-acc" class="w-full px-3 py-2 rounded-xl bg-[var(--bg-subtle)] text-xs">
                   <option value="SBI">SBI</option>
                   <option value="Slice">Slice</option>
+                  <option value="FamPay">FamPay</option>
                 </select>
               </div>
             </div>
