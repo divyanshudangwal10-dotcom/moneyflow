@@ -1101,8 +1101,8 @@
 
       if (state.transactions.length > 0) {
         const co = getAllTimeCashOnline();
-        const hasSbi = state.transactions.some(t => t.onlineAccount === 'SBI' || (t.type === 'transfer' && (t.category === 'SBI to Slice' || t.category === 'Slice to SBI')));
-        const hasSlice = state.transactions.some(t => t.onlineAccount === 'Slice' || (t.type === 'transfer' && (t.category === 'SBI to Slice' || t.category === 'Slice to SBI')));
+        const hasSbi = state.transactions.some(t => t.onlineAccount === 'SBI' || (t.type === 'transfer' && ['SBI to Slice', 'Slice to SBI', 'SBI to FamPay', 'FamPay to SBI'].includes(t.category)));
+        const hasSlice = state.transactions.some(t => t.onlineAccount === 'Slice' || (t.type === 'transfer' && ['SBI to Slice', 'Slice to SBI', 'Slice to FamPay', 'FamPay to Slice'].includes(t.category)));
         if (hasSbi && co.sbiNet <= 30) {
           alerts.push({ type: 'danger', text: `SBI Low Balance: sirf ${formatINR(co.sbiNet)} bache hain (₹30 se kam/barabar).` });
         }
@@ -1322,8 +1322,8 @@
           <!-- Low Balance Alerts (SBI <= ₹30, Slice <= ₹50) -->
           ${(() => {
             if (state.transactions.length === 0) return '';
-            const hasSbi = state.transactions.some(t => t.onlineAccount === 'SBI' || (t.type === 'transfer' && (t.category === 'SBI to Slice' || t.category === 'Slice to SBI')));
-            const hasSlice = state.transactions.some(t => t.onlineAccount === 'Slice' || (t.type === 'transfer' && (t.category === 'SBI to Slice' || t.category === 'Slice to SBI')));
+            const hasSbi = state.transactions.some(t => t.onlineAccount === 'SBI' || (t.type === 'transfer' && ['SBI to Slice', 'Slice to SBI', 'SBI to FamPay', 'FamPay to SBI'].includes(t.category)));
+            const hasSlice = state.transactions.some(t => t.onlineAccount === 'Slice' || (t.type === 'transfer' && ['SBI to Slice', 'Slice to SBI', 'Slice to FamPay', 'FamPay to Slice'].includes(t.category)));
             const lowAlerts = [];
             if (hasSbi && allCashOnline.sbiNet <= 30) lowAlerts.push(`SBI me sirf <strong>${formatINR(allCashOnline.sbiNet)}</strong> bache hain (₹30 limit alert)`);
             if (hasSlice && allCashOnline.sliceNet <= 50) lowAlerts.push(`Slice me sirf <strong>${formatINR(allCashOnline.sliceNet)}</strong> bache hain (₹50 limit alert)`);
@@ -1615,7 +1615,7 @@
                   </p>
                 </div>
                 <div class="flex items-center gap-1.5 shrink-0">
-                  <button type="button" onclick="openTxModal(null, 'transfer', null, 'SBI to Slice')" class="px-2.5 py-2 rounded-xl bg-[var(--bg-subtle)] text-[11px] font-medium hover:opacity-80" title="SBI ↔ Slice Transfer">⇄ SBI/Slice</button>
+                  <button type="button" onclick="openQuickTransferModal()" class="px-2.5 py-2 rounded-xl bg-[var(--bg-subtle)] text-[11px] font-medium hover:opacity-80" title="SBI / Slice / FamPay Transfer">⇄ Transfer</button>
                   <button type="button" onclick="state.txFilters.method='online_all';state.txFilters.account='all';state.activeTab='transactions';renderApp()" class="w-10 h-10 rounded-2xl bg-blue-500/10 text-blue-500 flex items-center justify-center hover:bg-blue-500/20 transition-colors" title="View All Online transactions">
                     <i data-lucide="smartphone" class="w-5 h-5"></i>
                   </button>
@@ -1641,7 +1641,10 @@
                         <span class="text-[10px] font-semibold text-amber-500">FamPay (Small Payments) →</span>
                         <div class="text-sm font-bold tabular-nums text-[var(--text-primary)]">${formatINR(allCashOnline.fampayNet)}</div>
                       </button>
-                      <button type="button" onclick="openFamPayPocketsModal()" class="px-2 py-1 rounded-lg bg-[var(--bg-card)] hover:bg-amber-500/15 text-[10px] font-semibold text-amber-500 shrink-0">Edit Need/Want</button>
+                      <div class="flex items-center gap-1.5 shrink-0">
+                        <button type="button" onclick="openFamPayAddMoneyModal()" class="px-2 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">+ Add</button>
+                        <button type="button" onclick="openFamPayPocketsModal()" class="px-2 py-1 rounded-lg bg-[var(--bg-card)] hover:bg-amber-500/15 text-[10px] font-semibold text-amber-500">Edit Need/Want</button>
+                      </div>
                     </div>
                     <div class="grid grid-cols-2 gap-1.5 p-1 rounded-lg bg-[var(--bg-card)]">
                       <button type="button" onclick="setFamPayTab('need')" class="py-1.5 px-2 rounded-md text-[11px] font-semibold transition-all flex items-center justify-between ${fpTab === 'need' ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' : 'text-[var(--text-secondary)]'}">
@@ -1968,10 +1971,10 @@
         if (f.category !== 'all' && t.category !== f.category) return false;
         if (f.method === 'online_all' && (t.paymentMethod === 'Cash' || t.paymentMethod === 'Coins')) return false;
         else if (f.method !== 'all' && f.method !== 'online_all' && t.paymentMethod !== f.method) return false;
-        if (f.account === 'SBI' && t.onlineAccount !== 'SBI' && !(t.type === 'transfer' && (t.category === 'SBI to Slice' || t.category === 'Slice to SBI'))) return false;
-        if (f.account === 'Slice' && t.onlineAccount !== 'Slice' && !(t.type === 'transfer' && (t.category === 'SBI to Slice' || t.category === 'Slice to SBI' || t.category === 'Slice to FamPay' || t.category === 'FamPay to Slice'))) return false;
-        if (f.account === 'FamPay' && t.onlineAccount !== 'FamPay' && !(t.type === 'transfer' && (t.category === 'SBI to FamPay' || t.category === 'FamPay to SBI' || t.category === 'Slice to FamPay' || t.category === 'FamPay to Slice'))) return false;
-        if (f.account === 'unassigned' && (t.paymentMethod === 'Cash' || t.paymentMethod === 'Coins' || t.onlineAccount || (t.type === 'transfer' && (t.category === 'SBI to Slice' || t.category === 'Slice to SBI')))) return false;
+        if (f.account === 'SBI' && t.onlineAccount !== 'SBI' && !(t.type === 'transfer' && ['SBI to Slice', 'Slice to SBI', 'SBI to FamPay', 'FamPay to SBI'].includes(t.category))) return false;
+        if (f.account === 'Slice' && t.onlineAccount !== 'Slice' && !(t.type === 'transfer' && ['SBI to Slice', 'Slice to SBI', 'Slice to FamPay', 'FamPay to Slice'].includes(t.category))) return false;
+        if (f.account === 'FamPay' && t.onlineAccount !== 'FamPay' && !(t.type === 'transfer' && ['SBI to FamPay', 'FamPay to SBI', 'Slice to FamPay', 'FamPay to Slice'].includes(t.category))) return false;
+        if (f.account === 'unassigned' && (t.paymentMethod === 'Cash' || t.paymentMethod === 'Coins' || t.onlineAccount || (t.type === 'transfer' && ['SBI to Slice', 'Slice to SBI', 'SBI to FamPay', 'FamPay to SBI', 'Slice to FamPay', 'FamPay to Slice'].includes(t.category)))) return false;
         if (f.needWant === 'need' && ((t.type !== 'expense' && t.type !== 'emi') || t.needWant === 'want' || (!t.needWant && t.isUnnecessary))) return false;
         if (f.needWant === 'want' && ((t.type !== 'expense' && t.type !== 'emi') || (t.needWant !== 'want' && !t.isUnnecessary))) return false;
         if (f.search) {
@@ -3965,8 +3968,10 @@
         title: 'Delete Transaction',
         message: 'Are you sure you want to delete this transaction?',
         onConfirm: async () => {
+          const oldTx = state.transactions.find(t => String(t.id) === String(id)) || null;
           state.transactions = state.transactions.filter(t => String(t.id) !== String(id));
           await dbDelete('transactions', id);
+          if (oldTx) await adjustFamPayPocketsForTx(oldTx, null);
           showToast('Transaction deleted');
           renderApp();
         }
@@ -4107,10 +4112,123 @@
       renderApp();
     };
 
+    async function adjustFamPayPocketsForTx(prevTx, nextTx) {
+      const isSpend = (t) => t && t.onlineAccount === 'FamPay' && t.paymentMethod !== 'Cash' && t.paymentMethod !== 'Coins' && (t.type === 'expense' || t.type === 'emi');
+      const getPocket = (t) => (t.needWant === 'want' || (!t.needWant && t.isUnnecessary)) ? 'want' : 'need';
+      if (!isSpend(prevTx) && !isSpend(nextTx)) return;
+      const fp = { ...(state.settings.fampayPockets || { need: 0, want: 0, activeTab: 'need' }) };
+      if (isSpend(prevTx)) {
+        const p = getPocket(prevTx);
+        fp[p] = (Number(fp[p]) || 0) + (Number(prevTx.amount) || 0);
+      }
+      if (isSpend(nextTx)) {
+        const p = getPocket(nextTx);
+        fp[p] = Math.max(0, (Number(fp[p]) || 0) - (Number(nextTx.amount) || 0));
+      }
+      await saveSetting('fampayPockets', fp);
+    }
+
     window.setFamPayTab = async function(tab) {
       const fp = state.settings.fampayPockets || { need: 0, want: 0, activeTab: 'need' };
       await saveSetting('fampayPockets', { ...fp, activeTab: tab });
       renderApp();
+    };
+
+    window.openQuickTransferModal = function() {
+      const pairs = [
+        { cat: 'SBI to Slice', label: 'SBI → Slice', cls: 'text-blue-500' },
+        { cat: 'Slice to SBI', label: 'Slice → SBI', cls: 'text-purple-500' },
+        { cat: 'SBI to FamPay', label: 'SBI → FamPay', cls: 'text-amber-500' },
+        { cat: 'FamPay to SBI', label: 'FamPay → SBI', cls: 'text-blue-500' },
+        { cat: 'Slice to FamPay', label: 'Slice → FamPay', cls: 'text-amber-500' },
+        { cat: 'FamPay to Slice', label: 'FamPay → Slice', cls: 'text-purple-500' },
+        { cat: 'Cash to Online', label: 'Cash → Online', cls: 'text-emerald-500' },
+        { cat: 'Online to Cash', label: 'Online → Cash', cls: 'text-emerald-500' }
+      ];
+      openConfirmDialog({
+        title: 'Quick Transfer',
+        message: 'Select transfer direction:',
+        confirmText: 'Close',
+        confirmClass: 'bg-[var(--bg-subtle)] text-[var(--text-primary)]',
+        extraHTML: `
+          <div class="grid grid-cols-2 gap-2">
+            ${pairs.map(p => `<button type="button" onclick="document.getElementById('dialog-modal').classList.add('hidden');openTxModal(null,'transfer',null,'${p.cat}')" class="py-2.5 px-3 rounded-xl bg-[var(--bg-subtle)] hover:bg-emerald-500/15 text-xs font-semibold ${p.cls} transition-colors">${p.label}</button>`).join('')}
+          </div>
+        `,
+        onConfirm: () => {}
+      });
+    };
+
+    window.openFamPayAddMoneyModal = function() {
+      const co = getAllTimeCashOnline();
+      openConfirmDialog({
+        title: 'Add Money to FamPay',
+        message: `Current FamPay Balance: ${formatINR(co.fampayNet)}`,
+        confirmText: 'Add to FamPay',
+        confirmClass: 'bg-emerald-600 text-white',
+        extraHTML: `
+          <div class="space-y-3">
+            <div>
+              <label class="block text-[11px] font-semibold text-[var(--text-secondary)] mb-1">Source</label>
+              <select id="fp-add-source" class="w-full px-3 py-2 rounded-xl bg-[var(--bg-subtle)] text-xs font-semibold">
+                <option value="external">External Income (Received from outside)</option>
+                <option value="SBI to FamPay">From SBI (SBI to FamPay)</option>
+                <option value="Slice to FamPay">From Slice (Slice to FamPay)</option>
+                <option value="Cash to Online">From Cash (Cash to FamPay)</option>
+              </select>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="block text-[11px] font-semibold text-[var(--text-secondary)] mb-1">Amount (₹)</label>
+                <input id="fp-add-amt" type="number" min="1" placeholder="e.g. 200" class="w-full px-3 py-2 rounded-xl bg-[var(--bg-subtle)] text-sm font-semibold tabular-nums" />
+              </div>
+              <div>
+                <label class="block text-[11px] font-semibold text-[var(--text-secondary)] mb-1">Add to Pocket</label>
+                <select id="fp-add-pocket" class="w-full px-3 py-2 rounded-xl bg-[var(--bg-subtle)] text-xs font-semibold">
+                  <option value="need">Need</option>
+                  <option value="want">Want</option>
+                  <option value="none">Balance Only</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-[var(--text-secondary)] mb-1">Note / Title (optional)</label>
+              <input id="fp-add-title" type="text" placeholder="e.g. FamPay received" class="w-full px-3 py-2 rounded-xl bg-[var(--bg-subtle)] text-xs" />
+            </div>
+          </div>
+        `,
+        onConfirm: async () => {
+          const source = document.getElementById('fp-add-source').value;
+          const amt = Math.round(Number(document.getElementById('fp-add-amt').value) || 0);
+          const pocket = document.getElementById('fp-add-pocket').value;
+          const customTitle = (document.getElementById('fp-add-title').value || '').trim();
+          if (amt <= 0) { showToast('Please enter a valid amount', 'error'); return; }
+          const isExternal = source === 'external';
+          const tx = {
+            id: uid(),
+            title: customTitle || (isExternal ? 'FamPay Income' : source),
+            amount: amt,
+            type: isExternal ? 'income' : 'transfer',
+            category: isExternal ? 'Other Income' : source,
+            date: todayISO(),
+            paymentMethod: 'UPI',
+            onlineAccount: isExternal || source === 'Cash to Online' ? 'FamPay' : null,
+            notes: '',
+            isUnnecessary: false,
+            needWant: null,
+            createdAt: Date.now()
+          };
+          state.transactions.push(tx);
+          await dbPut('transactions', tx);
+          if (pocket === 'need' || pocket === 'want') {
+            const fp = state.settings.fampayPockets || { need: 0, want: 0, activeTab: 'need' };
+            const updated = { ...fp, [pocket]: (Number(fp[pocket]) || 0) + amt };
+            await saveSetting('fampayPockets', updated);
+          }
+          showToast(isExternal ? `${formatINR(amt)} added to FamPay & Available Balance` : `${formatINR(amt)} ${source} transfer saved`);
+          renderApp();
+        }
+      });
     };
 
     window.openFamPayPocketsModal = function() {
@@ -4118,17 +4236,17 @@
       const fpBal = Math.round(getAllTimeCashOnline().fampayNet || 0);
       openConfirmDialog({
         title: 'FamPay Need / Want Split',
-        message: `FamPay Balance: ${formatINR(fpBal)} · Likhein ki Need aur Want ke liye kitne paise hain:`,
+        message: `FamPay Balance: ${formatINR(fpBal)} · Set how much is for Need and Want:`,
         confirmText: 'Save',
         confirmClass: 'bg-amber-600 text-white',
         extraHTML: `
           <div class="space-y-3">
             <div>
-              <label class="block text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold mb-1">Need me kitne paise (₹)</label>
+              <label class="block text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold mb-1">Need Amount (₹)</label>
               <input id="fp-need" type="number" min="0" value="${Number(fp.need) || 0}" class="w-full px-3 py-2 rounded-xl bg-[var(--bg-subtle)] text-sm font-semibold tabular-nums" />
             </div>
             <div>
-              <label class="block text-[11px] text-amber-500 font-semibold mb-1">Want me kitne paise (₹)</label>
+              <label class="block text-[11px] text-amber-500 font-semibold mb-1">Want Amount (₹)</label>
               <input id="fp-want" type="number" min="0" value="${Number(fp.want) || 0}" class="w-full px-3 py-2 rounded-xl bg-[var(--bg-subtle)] text-sm font-semibold tabular-nums" />
             </div>
             <div class="text-[11px] text-[var(--text-secondary)] tabular-nums" id="fp-sum-info">
@@ -4593,10 +4711,12 @@
         }
 
         const idx = state.transactions.findIndex(t => t.id === id);
+        const prevTx = idx >= 0 ? { ...state.transactions[idx] } : null;
         const existingCreatedAt = idx >= 0 ? (state.transactions[idx].createdAt || Date.now()) : Date.now();
         const tx = { id, title, amount, type: modalTxType, category, date, paymentMethod, onlineAccount, notes, isUnnecessary, needWant, createdAt: existingCreatedAt };
         if (idx >= 0) state.transactions[idx] = tx; else state.transactions.push(tx);
         await dbPut('transactions', tx);
+        await adjustFamPayPocketsForTx(prevTx, tx);
         if (!state.settings.onboardingDismissed) await saveSetting('onboardingDismissed', true);
         document.getElementById('tx-modal').classList.add('hidden');
         showToast(idx >= 0 ? 'Transaction updated' : 'Transaction saved');
