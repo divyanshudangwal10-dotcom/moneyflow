@@ -3728,11 +3728,16 @@
                       <h3 class="text-base font-bold">${escapeHTML(p.name)}</h3>
                       <div class="text-2xl font-bold tabular-nums text-indigo-500 mt-0.5">${formatINR(tot)}</div>
                     </div>
-                    ${tot === 0 && pots.length > 1 ? `
-                      <button type="button" onclick="deleteReservedPot('${escapeHTML(p.id)}')" class="p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-red-500 hover:bg-red-500/10" title="Delete Category">
-                        <i data-lucide="trash-2" class="w-4 h-4"></i>
+                    <div class="flex items-center gap-1 shrink-0">
+                      <button type="button" onclick="openEditReservedPotModal('${escapeHTML(p.id)}')" class="p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-indigo-500 hover:bg-indigo-500/10" title="Rename Category">
+                        <i data-lucide="pencil" class="w-4 h-4"></i>
                       </button>
-                    ` : ''}
+                      ${pots.length > 1 ? `
+                        <button type="button" onclick="confirmDeleteReservedPot('${escapeHTML(p.id)}')" class="p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-red-500 hover:bg-red-500/10" title="Delete Category">
+                          <i data-lucide="trash-2" class="w-4 h-4"></i>
+                        </button>
+                      ` : ''}
+                    </div>
                   </div>
 
                   <div class="grid grid-cols-2 gap-2">
@@ -3769,8 +3774,16 @@
                       <div class="font-medium truncate">${escapeHTML(t.title)}</div>
                       <div class="text-[11px] text-[var(--text-secondary)]">${escapeHTML(t.category)} · ${t.date} · ${escapeHTML(t.onlineAccount || t.paymentMethod)}</div>
                     </div>
-                    <div class="font-bold tabular-nums shrink-0 ${t.type === 'reserved_in' ? 'text-indigo-500' : 'text-emerald-500'}">
-                      ${t.type === 'reserved_in' ? '+' : '-'}${formatINR(t.amount)}
+                    <div class="flex items-center gap-2 shrink-0">
+                      <span class="font-bold tabular-nums ${t.type === 'reserved_in' ? 'text-indigo-500' : 'text-emerald-500'}">
+                        ${t.type === 'reserved_in' ? '+' : '-'}${formatINR(t.amount)}
+                      </span>
+                      <button type="button" onclick="openEditReservedTxModal('${escapeHTML(t.id)}')" class="p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-indigo-500 hover:bg-indigo-500/10" title="Edit Entry">
+                        <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+                      </button>
+                      <button type="button" onclick="confirmDeleteTx('${escapeHTML(t.id)}')" class="p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-red-500 hover:bg-red-500/10" title="Delete Entry">
+                        <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                      </button>
                     </div>
                   </div>
                 `).join('')}
@@ -3808,11 +3821,131 @@
       });
     };
 
-    window.deleteReservedPot = async function(potId) {
-      const pots = getReservedPots().filter(p => p.id !== potId);
-      await saveSetting('reservedPots', pots);
-      showToast('Category deleted');
-      renderApp();
+    window.openEditReservedPotModal = function(potId) {
+      const pots = getReservedPots();
+      const pot = pots.find(p => p.id === potId);
+      if (!pot) return;
+      openConfirmDialog({
+        title: 'Rename Category',
+        message: 'Update the name of this reserved category:',
+        confirmText: 'Save',
+        confirmClass: 'bg-indigo-600 text-white',
+        extraHTML: `
+          <div>
+            <label class="block text-[11px] font-semibold text-[var(--text-secondary)] mb-1">Category Name</label>
+            <input id="res-edit-name" type="text" value="${escapeHTML(pot.name)}" class="w-full px-3 py-2 rounded-xl bg-[var(--bg-subtle)] text-sm font-semibold" />
+          </div>
+        `,
+        onConfirm: async () => {
+          const newName = (document.getElementById('res-edit-name').value || '').trim();
+          if (!newName) { showToast('Please enter a category name', 'error'); return false; }
+          if (pots.some(p => p.id !== potId && p.name.toLowerCase() === newName.toLowerCase())) {
+            showToast('Category already exists', 'error'); return false;
+          }
+          const oldName = pot.name;
+          const updatedPots = pots.map(p => p.id === potId ? { ...p, name: newName } : p);
+          await saveSetting('reservedPots', updatedPots);
+          for (const t of state.transactions) {
+            if ((t.type === 'reserved_in' || t.type === 'reserved_release') && (t.category || '').toLowerCase() === oldName.toLowerCase()) {
+              t.category = newName;
+              await dbPut('transactions', t);
+            }
+          }
+          showToast(`Category renamed to "${newName}"`);
+          renderApp();
+        }
+      });
+    };
+
+    window.confirmDeleteReservedPot = function(potId) {
+      const pots = getReservedPots();
+      const pot = pots.find(p => p.id === potId);
+      if (!pot) return;
+      const tot = getPotTotal(pot);
+      openConfirmDialog({
+        title: `Delete "${pot.name}"?`,
+        message: tot > 0
+          ? `This will delete "${pot.name}" and return ${formatINR(tot)} back to your Available and Account balances.`
+          : `Delete reserved category "${pot.name}"?`,
+        confirmText: 'Delete',
+        confirmClass: 'bg-red-600 text-white',
+        onConfirm: async () => {
+          const toDelete = state.transactions.filter(t =>
+            (t.type === 'reserved_in' || t.type === 'reserved_release' || t.type === 'reserved_transfer') &&
+            ((t.category || '').toLowerCase() === pot.name.toLowerCase() || (t.notes || '') === `Reserved (${pot.name})`)
+          );
+          for (const t of toDelete) {
+            await dbDelete('transactions', t.id);
+          }
+          const delIds = new Set(toDelete.map(t => t.id));
+          state.transactions = state.transactions.filter(t => !delIds.has(t.id));
+          await saveSetting('reservedPots', pots.filter(p => p.id !== potId));
+          showToast(`Category "${pot.name}" deleted`);
+          renderApp();
+        }
+      });
+    };
+
+    window.openEditReservedTxModal = function(txId) {
+      const tx = state.transactions.find(t => String(t.id) === String(txId));
+      if (!tx) return;
+      const pots = getReservedPots();
+      const curAcc = tx.paymentMethod === 'Cash' ? 'Cash' : (tx.onlineAccount || 'SBI');
+      openConfirmDialog({
+        title: 'Edit Reserved Entry',
+        message: 'Fix the category, bank/account, amount, or date:',
+        confirmText: 'Save Changes',
+        confirmClass: 'bg-indigo-600 text-white',
+        extraHTML: `
+          <div class="space-y-3">
+            <div>
+              <label class="block text-[11px] font-semibold text-[var(--text-secondary)] mb-1">Category</label>
+              <select id="res-etx-pot" class="w-full px-3 py-2 rounded-xl bg-[var(--bg-subtle)] text-xs font-semibold">
+                ${pots.map(p => `<option value="${escapeHTML(p.name)}" ${p.name.toLowerCase() === (tx.category||'').toLowerCase() ? 'selected' : ''}>${escapeHTML(p.name)}</option>`).join('')}
+              </select>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="block text-[11px] font-semibold text-[var(--text-secondary)] mb-1">Account / Bank</label>
+                <select id="res-etx-acc" class="w-full px-3 py-2 rounded-xl bg-[var(--bg-subtle)] text-xs font-semibold">
+                  ${['SBI', 'Slice', 'FamPay', 'Cash'].map(a => `<option value="${a}" ${a === curAcc ? 'selected' : ''}>${a}</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label class="block text-[11px] font-semibold text-[var(--text-secondary)] mb-1">Amount (₹)</label>
+                <input id="res-etx-amt" type="number" min="1" value="${Number(tx.amount) || 0}" class="w-full px-3 py-2 rounded-xl bg-[var(--bg-subtle)] text-sm font-semibold tabular-nums" />
+              </div>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="block text-[11px] font-semibold text-[var(--text-secondary)] mb-1">Date</label>
+                <input id="res-etx-date" type="date" value="${tx.date || todayISO()}" class="w-full px-3 py-2 rounded-xl bg-[var(--bg-subtle)] text-xs font-semibold" />
+              </div>
+              <div>
+                <label class="block text-[11px] font-semibold text-[var(--text-secondary)] mb-1">Note</label>
+                <input id="res-etx-title" type="text" value="${escapeHTML(tx.title || '')}" class="w-full px-3 py-2 rounded-xl bg-[var(--bg-subtle)] text-xs" />
+              </div>
+            </div>
+          </div>
+        `,
+        onConfirm: async () => {
+          const cat = document.getElementById('res-etx-pot').value;
+          const acc = document.getElementById('res-etx-acc').value;
+          const amt = Math.round(Number(document.getElementById('res-etx-amt').value) || 0);
+          const date = document.getElementById('res-etx-date').value || todayISO();
+          const title = (document.getElementById('res-etx-title').value || '').trim();
+          if (amt <= 0) { showToast('Please enter a valid amount', 'error'); return false; }
+          tx.category = cat;
+          tx.paymentMethod = acc === 'Cash' ? 'Cash' : 'UPI';
+          tx.onlineAccount = acc === 'Cash' ? null : acc;
+          tx.amount = amt;
+          tx.date = date;
+          if (title) tx.title = title;
+          await dbPut('transactions', tx);
+          showToast('Reserved entry updated');
+          renderApp();
+        }
+      });
     };
 
     window.openReservedAddModal = function(defaultPotId = '') {
@@ -4436,6 +4569,10 @@
       if (editId) {
         const tx = state.transactions.find(t => t.id === editId);
         if (!tx) return;
+        if (tx.type === 'reserved_in' || tx.type === 'reserved_release') {
+          openEditReservedTxModal(tx.id);
+          return;
+        }
         document.getElementById('tx-modal-title').textContent = 'Edit Transaction';
         document.getElementById('tx-id').value = tx.id;
         setModalTxType(tx.type);
