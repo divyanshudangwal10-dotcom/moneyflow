@@ -673,7 +673,7 @@
           else if (t.category === 'Coins to Online') { coinsOut += amt; onlineIn += amt; onlineOtherIn += amt; }
           else if (['SBI to Slice', 'Slice to SBI', 'SBI to FamPay', 'FamPay to SBI', 'Slice to FamPay', 'FamPay to Slice'].includes(t.category) || /^((sbi|slice|fampay)\s*to\s*(sbi|slice|fampay))$/i.test((t.title||'').trim())) { /* internal online transfer */ }
           else { onlineOut += amt; cashIn += amt; }
-        } else if (t.type === 'reserved_in' || t.type === 'reserved_release') {
+        } else if (t.type === 'reserved_in' || t.type === 'reserved_release' || t.type === 'reserved_transfer') {
           // Reserved holds/releases affect Available Balance via cumIn/cumOut below, not expenses or monthly income
         } else if (t.type === 'savings_withdraw') {
           if (isCash) cashIn += amt; else if (isCoins) coinsIn += amt; else { onlineIn += amt; onlineOtherIn += amt; }
@@ -742,7 +742,7 @@
       // Cumulative Available Balance carried forward up to end of selected month (ym)
       let cumIn = 0, cumOut = 0;
       state.transactions.forEach(t => {
-        if (!t.date || t.date.slice(0, 7) > ym || t.type === 'transfer') return;
+        if (!t.date || t.date.slice(0, 7) > ym || t.type === 'transfer' || t.type === 'reserved_transfer') return;
         const amt = Number(t.amount) || 0;
         if (t.type === 'income' || t.type === 'refund' || t.type === 'refund_in' || t.type === 'savings_withdraw' || t.type === 'reserved_release') cumIn += amt;
         else cumOut += amt;
@@ -783,11 +783,9 @@
             coinsOut += amt; onlineIn += amt; addAccIn(acc, amt);
           }
           else { onlineOut += amt; cashIn += amt; }
-        } else if (t.type === 'reserved_in' || t.type === 'reserved_release') {
-          // Funds remain in the bank/cash account until transferred or paid out
-        } else if (t.type === 'reserved_in' || t.type === 'reserved_release') {
-          map[t.id] = null;
-        } else if (t.type === 'income' || t.type === 'refund' || t.type === 'refund_in' || t.type === 'savings_withdraw') {
+        } else if (t.type === 'reserved_transfer') {
+          // Internal transfer between reserved bank pockets does not affect free bank balances
+        } else if (t.type === 'income' || t.type === 'refund' || t.type === 'refund_in' || t.type === 'savings_withdraw' || t.type === 'reserved_release') {
           if (isCash) cashIn += amt;
           else if (isCoins) coinsIn += amt;
           else { onlineIn += amt; addAccIn(acc, amt); }
@@ -910,7 +908,9 @@
           else if (t.category === 'Coins to Online') { coinsBal -= amt; onlineBal += amt; adjAcc(acc, amt); }
           else { onlineBal -= amt; cashBal += amt; }
           map[t.id] = { isTransfer: true, cat: t.category, cashAfter: cashBal, coinsAfter: coinsBal, onlineAfter: onlineBal, sbiAfter: sbiBal, sliceAfter: sliceBal, fampayAfter: fampayBal };
-        } else if (t.type === 'income' || t.type === 'refund' || t.type === 'refund_in' || t.type === 'savings_withdraw') {
+        } else if (t.type === 'reserved_transfer') {
+          map[t.id] = null;
+        } else if (t.type === 'income' || t.type === 'refund' || t.type === 'refund_in' || t.type === 'savings_withdraw' || t.type === 'reserved_release') {
           if (isCash) cashBal += amt;
           else if (isCoins) coinsBal += amt;
           else { onlineBal += amt; adjAcc(acc, amt); }
@@ -1664,6 +1664,25 @@
                         <span>Want</span>
                         <span class="tabular-nums font-bold">${formatINR(fp.want || 0)}</span>
                       </button>
+                    </div>
+                  </div>
+                `;
+              })()}
+              ${(() => {
+                const activePots = getReservedPots().filter(p => getPotTotal(p) > 0);
+                if (activePots.length === 0) return '';
+                return `
+                  <div class="pt-2 border-t border-[var(--border-subtle)] space-y-1.5">
+                    <div class="flex items-center justify-between">
+                      <span class="text-[10px] font-semibold text-indigo-500">Reserved by Category</span>
+                      <button type="button" onclick="state.activeTab='reserved';renderApp()" class="text-[10px] font-semibold text-indigo-500 hover:underline">Manage →</button>
+                    </div>
+                    <div class="flex flex-wrap gap-1.5">
+                      ${activePots.map(p => {
+                        const tot = getPotTotal(p);
+                        const banks = ['SBI', 'Slice', 'FamPay', 'Cash'].filter(k => (p.balances?.[k] || 0) > 0).map(k => `${k} ${formatINR(p.balances[k])}`).join(', ');
+                        return `<button type="button" onclick="state.activeTab='reserved';renderApp()" class="px-2 py-1 rounded-lg bg-indigo-500/10 text-[10px] font-semibold text-indigo-500 text-left">${escapeHTML(p.name)}: ${formatINR(tot)}${banks ? ` (${banks})` : ''}</button>`;
+                      }).join('')}
                     </div>
                   </div>
                 `;
@@ -3884,7 +3903,7 @@
             id: uid(),
             title: `${pot.name}: ${from} to ${to}`,
             amount: amt,
-            type: 'transfer',
+            type: 'reserved_transfer',
             category: trfCat,
             date: todayISO(),
             paymentMethod,
@@ -4476,7 +4495,19 @@
           const oldTx = state.transactions.find(t => String(t.id) === String(id)) || null;
           state.transactions = state.transactions.filter(t => String(t.id) !== String(id));
           await dbDelete('transactions', id);
-          if (oldTx) await adjustFamPayPocketsForTx(oldTx, null);
+          if (oldTx) {
+            await adjustFamPayPocketsForTx(oldTx, null);
+            if (oldTx.type === 'reserved_in' || oldTx.type === 'reserved_release') {
+              const acc = oldTx.paymentMethod === 'Cash' ? 'Cash' : (oldTx.onlineAccount || 'SBI');
+              const pots = getReservedPots().map(p => ({ ...p, balances: { ...(p.balances || { SBI: 0, Slice: 0, FamPay: 0, Cash: 0 }) } }));
+              const pot = pots.find(p => p.name === oldTx.category);
+              if (pot) {
+                const delta = oldTx.type === 'reserved_in' ? -(Number(oldTx.amount) || 0) : (Number(oldTx.amount) || 0);
+                pot.balances[acc] = Math.max(0, (Number(pot.balances[acc]) || 0) + delta);
+                await saveSetting('reservedPots', pots);
+              }
+            }
+          }
           showToast('Transaction deleted');
           renderApp();
         }
